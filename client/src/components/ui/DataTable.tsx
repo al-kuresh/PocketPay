@@ -70,7 +70,7 @@ export function DataTable<T>({ caption, rows, rowKey, columns }: DataTableProps<
           <div className="text-base font-semibold text-text">{first.cell(row)}</div>
           <dl className="flex flex-col gap-1 text-sm">
             {rest.map((c) => (
-              <div key={c.header} className="flex justify-between gap-3">
+              <div key={c.header} className="flex items-baseline justify-between gap-3">
                 <dt className="shrink-0 text-text-muted">{c.header}</dt>
                 <dd className="min-w-0 text-right text-text wrap-anywhere">{c.cell(row)}</dd>
               </div>

@@ -156,7 +156,8 @@ the same `Button`, inputs, chips, cards and toast. Only the layout is wider.
   `hover:bg-surface-sunken`. Every item `min-h-11 rounded-xl`. The content sits on `canvas`, up to
   1200px wide (`max-w-admin`), with the page title (`font-display text-xl font-semibold`) on top.
 - **Below `lg`:** the usual `primary-dark` app bar (`h-16`) with the page title and a menu button,
-  which opens the same list in a sheet from the left (`shadow-lg`, it floats). The sheet traps
+  **sticky** (`sticky top-0 z-10`: there is no bottom nav, so the menu stays in reach on a long
+  page), which opens the same list in a sheet from the left (`shadow-lg`, it floats). The sheet traps
   focus, Esc and the backdrop close it, and focus goes back to the menu button.
 - **The pending badge:** `rounded-full bg-primary-dark text-white text-xs`, the count only; it is
   hidden at 0. The item's accessible name says "KYC review, 2 pending", not just "2".
@@ -176,6 +177,11 @@ the same `Button`, inputs, chips, cards and toast. Only the layout is wider.
   textarea with a live `n/200` counter.
 - **The KYC review** shows the full NID in `font-amount` digits (easy to compare with the photo),
   and the three images side by side from `lg`, stacked below; each opens full size in a dialog.
+  **An image is always shown whole, never cropped:** `object-contain` on `surface-sunken` in a
+  fixed box (tiles 3:2 inside `p-2`, so the `rounded-3xl` corners never cut the picture; full
+  size 3:4 on a phone, 3:2 from `lg`). A portrait selfie and a landscape card both show completely.
+- **Card lists** align each label with its value on the baseline (`items-baseline`), because a
+  44px link value would otherwise sit lower than its label.
 - **No stitch** anywhere in the admin panel: it stays in its four places.
 
 ## Banned by default

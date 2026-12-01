@@ -1,6 +1,7 @@
 # PocketPay API (v1)
 
-Auth, registration and sessions; change PIN and profile photo; wallets, money flows, history and receipts.
+Auth, registration and sessions; change PIN and profile photo; wallets, money flows, history and receipts;
+KYC status and resubmit; signed KYC image links; the admin KYC review, users and audit log.
 
 Base URL: `http://localhost:4000/api/v1` in local dev. Every example uses **fake data**
 (phone `01700000000`, NID `1234567890`). Never send a real NID to a demo server.
@@ -37,10 +38,13 @@ gets `401 UNAUTHENTICATED`.
 | `POST /auth/register/request-otp` | 5 per 15 minutes | client IP |
 | `POST /auth/login` | 10 per 15 minutes | client IP |
 | `PATCH /auth/pin` | 5 per 15 minutes | **user** |
-| the 4 money POSTs + `POST /transactions/preview` | 30 per minute, one budget for all five | **user** |
+| the 4 money POSTs | 30 per minute, one budget for all four | **user** |
+| `POST /transactions/preview` | 60 per minute, its own budget | **user** |
 | `GET /wallets/lookup` | 30 per minute | **user** |
+| `POST /kyc/resubmit` | 5 per hour | **user** |
+| every `/admin/*` route | 120 per minute, its own budget | **user** (the admin) |
 
-The PIN-change, money and lookup limits count per signed-in user, not per IP: on Bangladeshi mobile
+The PIN-change, money, preview, lookup, resubmit and admin limits count per signed-in user, not per IP: on Bangladeshi mobile
 networks many phones share one IP (CGNAT).
 
 Over the limit: `429 RATE_LIMITED`.
@@ -396,7 +400,7 @@ wallets as `PocketPay`. A response never contains a full name, an NID or a PIN h
 | `POST /transactions/cash-in` | AGENT | a CUSTOMER | 0 | sender |
 
 **Headers:** `Authorization: Bearer <accessToken>` and **`Idempotency-Key: <UUID>`**.
-**Rate limit:** 30 / min per user (shared with preview).
+**Rate limit:** 30 / min per user, shared by the 4 money POSTs (preview has its own 60 / min).
 
 The `Idempotency-Key` is a new UUID for each transaction the user confirms. Sending the same
 request again with the same key (a double tap, a timeout, a retry) **doesn't pay twice**: it
@@ -470,7 +474,7 @@ The fee and total before the PIN screen. Runs checks 1–4 above (without the `I
 then, without locking anything: the sender's balance, both accounts' status and the limits.
 It does **not** check the receiver's balance cap: an answer about the cap would tell anyone the
 receiver's balance, so only the real POST checks it. **Who:** CUSTOMER or AGENT (for the flows
-their role can start). **Rate limit:** shared with the money POSTs. **No `Idempotency-Key`**:
+their role can start). **Rate limit:** 60 / min per user, its own budget. **No `Idempotency-Key`**:
 nothing is written.
 
 ```json
@@ -603,6 +607,357 @@ curl -s $API/transactions/PP7K2M9QXA -H "Authorization: Bearer $TOKEN"
 
 ---
 
+## Files
+
+### `GET /files/private/*key?exp=&sig=`
+
+One KYC image, through a signed link from `GET /admin/kyc/:id`. **Auth:** none: the signature is
+the permission, because an `<img>` can't send the access token. Mounted only when the server runs
+with local storage (`STORAGE_DRIVER=local`); with Cloudinary the admin gets Cloudinary's own
+signed URLs instead, and this path is `404 NOT_FOUND`.
+
+The link is `/api/v1/files/private/<key>?exp=<unix seconds>&sig=<base64url HMAC-SHA256(FILE_URL_SECRET, "<key>\n<exp>")>`,
+valid for **300 s**. Never build one by hand; use the link the KYC detail gives.
+
+**200**: the image bytes, with `Content-Type: image/webp`, `Cache-Control: private, no-store`,
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+
+| Error | When |
+|---|---|
+| `404 NOT_FOUND` | the key isn't `kyc/<uuid>/<kind>-<uuid>.webp`, contains `..`, resolves outside the private folder, or the file is missing. Checked **before** the signature |
+| `403 LINK_EXPIRED_OR_INVALID` | `exp` is in the past, missing, repeated or not an integer, or `sig` doesn't match (a changed key, `exp` or `sig`) |
+
+The request log drops the query string, so `sig` is never logged.
+
+---
+
+## Admin
+
+Every `/admin/*` route needs an **ADMIN** access token (`Authorization: Bearer <accessToken>`).
+No token → `401 UNAUTHENTICATED`; any other role → `403 FORBIDDEN`, with no admin data. Limit:
+**120 a minute per admin**, its own budget. Every response, errors included, is sent with
+`Cache-Control: no-store`. The examples use the seed's demo people (fake data).
+
+**Common errors** for every route below: `401 UNAUTHENTICATED`, `403 FORBIDDEN`,
+`400 VALIDATION_ERROR` (a bad query, body or id: ids are UUIDs), `429 RATE_LIMITED`.
+
+**Paging** (the three lists): `cursor` is the previous page's `nextCursor` (an id), `limit` is
+1–50 (default 20). `nextCursor` is `null` on the last page. A row that changes while you page
+(say, a submission approved by another admin) never makes another row disappear.
+
+**Audit.** Every write below and every `GET /admin/kyc/:id` writes an audit row. Metadata holds ids,
+the action and the reason, never an NID, an image, a URL, a PIN or a token. KYC rows target the
+**user** (`targetType: "user"`), with the submission id in the metadata:
+
+| Action | Metadata |
+|---|---|
+| `KYC_VIEWED` | `{ submissionId, userId }` |
+| `KYC_APPROVED` | `{ submissionId, userId }` |
+| `KYC_REJECTED` | `{ submissionId, userId, reason }` |
+| `USER_FROZEN` / `USER_UNFROZEN` | `{ userId, reason }` |
+| `USER_UNLOCKED` | `{ userId }` |
+| `KYC_RESUBMITTED` (by the user) | `{ submissionId, autoApproved }` |
+
+### `GET /admin/kyc`
+
+The KYC queue.
+
+| Query | Rules |
+|---|---|
+| `status` | `PENDING` (default) · `APPROVED` · `REJECTED` |
+| `cursor`, `limit` | paging, see above |
+
+Order: `PENDING` **oldest first** (who has waited longest), the others newest first.
+
+```bash
+curl -s "$API/admin/kyc?status=PENDING&limit=1" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b",
+        "submittedAt": "2026-11-26T04:00:00.000Z",
+        "status": "PENDING",
+        "user": { "id": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e", "name": "Jamal Uddin", "phone": "01800000006", "role": "AGENT", "shopName": "Jamal Store", "nidMasked": "*******006" }
+      }
+    ],
+    "nextCursor": null,
+    "pendingCount": 1
+  }
+}
+```
+
+`pendingCount` is the number of PENDING submissions whatever `status` you asked for (the sidebar
+badge reads it with `limit=1`).
+
+### `GET /admin/kyc/:id`
+
+One submission, for review. **The only response with a full NID.** Writes one `KYC_VIEWED` audit row
+after the read, so every fetch is on record: the client fetches once per visit (no refetch on window
+focus or reconnect) and keeps it in memory only.
+
+```bash
+curl -s $API/admin/kyc/7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b",
+    "status": "PENDING",
+    "submittedAt": "2026-11-26T04:00:00.000Z",
+    "reviewedAt": null,
+    "reason": null,
+    "reviewedBy": null,
+    "isLatest": true,
+    "user": {
+      "id": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e",
+      "name": "Jamal Uddin",
+      "phone": "01800000006",
+      "role": "AGENT",
+      "shopName": "Jamal Store",
+      "dateOfBirth": "1995-01-01",
+      "nidNumber": "9000000006",
+      "status": "PENDING_KYC"
+    },
+    "images": {
+      "nidFront": "/api/v1/files/private/kyc/<userId>/nid-front-<uuid>.webp?exp=1764130000&sig=…",
+      "nidBack": "/api/v1/files/private/kyc/<userId>/nid-back-<uuid>.webp?exp=1764130000&sig=…",
+      "selfie": "/api/v1/files/private/kyc/<userId>/selfie-<uuid>.webp?exp=1764130000&sig=…"
+    },
+    "history": []
+  }
+}
+```
+
+- `images` are signed per request for **300 s** (with Cloudinary, Cloudinary's signed URLs). They
+  are never stored or logged. When one has expired, fetch the detail again.
+- `dateOfBirth` is a calendar date (`YYYY-MM-DD`), no time zone.
+- `reviewedBy` is `{ id, name }` once decided. `reason` is the rejection reason (or `"auto-approved"`).
+- `isLatest`: whether this is the user's newest submission. Only the latest PENDING one can be decided.
+- `history` is the user's **other** submissions, newest first: `[{ id, status, submittedAt, reason }]`.
+
+| Error | When |
+|---|---|
+| `404 KYC_NOT_FOUND` | no such submission |
+
+### `PATCH /admin/kyc/:id`
+
+Approve or reject. **Body:** `{ "decision": "APPROVE" }` or
+`{ "decision": "REJECT", "reason": "…" }` (`reason`: 5–200 characters after trimming, shown to the user).
+
+```bash
+curl -s -X PATCH $API/admin/kyc/7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"decision":"REJECT","reason":"The NID photo is blurry. Please retake it in good light."}'
+```
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b",
+    "status": "REJECTED",
+    "reviewedAt": "2026-11-26T06:00:00.000Z",
+    "reason": "The NID photo is blurry. Please retake it in good light.",
+    "user": { "id": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e", "status": "REJECTED" }
+  }
+}
+```
+
+Approve → the submission `APPROVED` (`reason: null`) and the user `ACTIVE`. Reject → `REJECTED` both.
+This is the **only** way to approve an account. One transaction with the user's row locked: two
+admins deciding at once get one `200` and one `409 KYC_ALREADY_REVIEWED`.
+
+| Error | When |
+|---|---|
+| `404 KYC_NOT_FOUND` | no such submission |
+| `422 CANNOT_MODIFY_ADMIN` | the submission belongs to an admin |
+| `409 KYC_ALREADY_REVIEWED` | it isn't PENDING any more (another admin decided first). Checked before `KYC_NOT_LATEST` |
+| `409 KYC_NOT_LATEST` | the user has resubmitted since; review the newer one |
+| `409 USER_STATUS_CHANGED` | the user isn't `PENDING_KYC` (for example, frozen meanwhile). `details: { status }` |
+| `400 VALIDATION_ERROR` | no `decision`, or a REJECT reason under 5 or over 200 characters |
+
+### `GET /admin/users`
+
+Search users. Newest first.
+
+| Query | Rules |
+|---|---|
+| `q` | optional, 1–60 characters (Bangla digits accepted): a **phone prefix**, or **part of a name** (any case), or a **full 10-digit NID** (exact; a 9-digit number matches no NID) |
+| `role` | optional: `CUSTOMER` · `AGENT` · `MERCHANT` · `ADMIN` |
+| `status` | optional: `PENDING_KYC` · `ACTIVE` · `FROZEN` · `REJECTED` |
+| `cursor`, `limit` | paging, see above |
+
+```bash
+curl -s "$API/admin/users?q=01800000006" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e",
+        "name": "Jamal Uddin",
+        "phone": "01800000006",
+        "role": "AGENT",
+        "status": "PENDING_KYC",
+        "shopName": "Jamal Store",
+        "nidMasked": "*******006",
+        "kycStatus": "PENDING",
+        "lockedUntil": null,
+        "createdAt": "2026-11-26T04:00:00.000Z"
+      }
+    ],
+    "nextCursor": null
+  }
+}
+```
+
+`kycStatus` is the latest submission's status (`null` for an admin). The NID is masked here and on
+every admin screen except the KYC review.
+
+### `GET /admin/users/:id`
+
+One user: the list fields above, plus:
+
+```json
+{
+  "failedPinAttempts": 0,
+  "balance": "1125000",
+  "latestKyc": { "id": "7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b", "status": "APPROVED" },
+  "recentAudit": [
+    {
+      "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "createdAt": "2026-11-26T05:00:00.000Z",
+      "action": "KYC_APPROVED",
+      "actor": { "id": "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b", "name": "Demo Admin", "role": "ADMIN" },
+      "targetType": "user",
+      "targetId": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e",
+      "metadata": { "submissionId": "7c9e1f2a-3b4d-4e5f-8a9b-1c2d3e4f5a6b", "userId": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e" },
+      "ip": "127.0.0.1"
+    }
+  ]
+}
+```
+
+- `balance` is poisha as a string (`"1125000"` = ৳11,250.00); `null` for an admin (no wallet).
+- `latestKyc` is `null` when there is no submission.
+- `recentAudit`: the last 10 audit rows **about** this user (`targetId` = the user), newest first,
+  in the `GET /admin/audit-logs` item shape.
+
+| Error | When |
+|---|---|
+| `404 USER_NOT_FOUND` | no such user |
+
+### `PATCH /admin/users/:id/status`
+
+Freeze or unfreeze. **Body:** `{ "action": "FREEZE" | "UNFREEZE", "reason": "…" }` (`reason`
+required, 5–200 characters after trimming). There is no `APPROVE` here: approval only happens
+through `PATCH /admin/kyc/:id`.
+
+```bash
+curl -s -X PATCH $API/admin/users/2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e/status \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"action":"FREEZE","reason":"Reported by the bank"}'
+```
+
+**200**
+
+```json
+{ "success": true, "data": { "id": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e", "status": "FROZEN" } }
+```
+
+- `FREEZE` only from `ACTIVE`; `UNFREEZE` only from `FROZEN` (→ `ACTIVE`). One transaction with the
+  user's row locked.
+- **A freeze ends the user's sessions at once:** every refresh token is revoked, so their next
+  refresh is `401 REFRESH_TOKEN_INVALID`; a still-valid access token gets
+  `403 ACCOUNT_NOT_ACTIVE` on any money request; login answers `403 ACCOUNT_FROZEN`.
+
+| Error | When |
+|---|---|
+| `404 USER_NOT_FOUND` | no such user |
+| `422 CANNOT_MODIFY_ADMIN` | the target is an admin (yourself included) |
+| `409 USER_STATUS_CHANGED` | freeze from anything but `ACTIVE`, or unfreeze from anything but `FROZEN`. `details: { status }` |
+| `400 VALIDATION_ERROR` | an unknown `action` (including `APPROVE`), or a missing or short reason |
+
+### `POST /admin/users/:id/unlock`
+
+Clear a PIN lockout. No body.
+
+**200**
+
+```json
+{ "success": true, "data": { "id": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e", "unlocked": true } }
+```
+
+`unlocked: true`: the user was locked (`lockedUntil` in the future); wrong-PIN tries are reset to 0
+and the lock removed, and a `USER_UNLOCKED` row is written. `unlocked: false`: they weren't locked
+(an expired lock counts as not locked); nothing changed and nothing was audited.
+
+| Error | When |
+|---|---|
+| `404 USER_NOT_FOUND` | no such user |
+| `422 CANNOT_MODIFY_ADMIN` | the target is an admin |
+
+### `GET /admin/audit-logs`
+
+The audit trail, newest first.
+
+| Query | Rules |
+|---|---|
+| `actorId`, `targetId` | optional user ids |
+| `action` | optional, an action name such as `USER_FROZEN` (`^[A-Z_]{1,40}$`) |
+| `from`, `to` | optional `YYYY-MM-DD` dates in **Asia/Dhaka**, both **inclusive** |
+| `cursor`, `limit` | paging, see above |
+
+```bash
+curl -s "$API/admin/audit-logs?action=USER_FROZEN&from=2026-11-26&to=2026-11-26" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "createdAt": "2026-11-26T05:00:00.000Z",
+        "action": "USER_FROZEN",
+        "actor": { "id": "1f2e3d4c-5b6a-4978-8a6b-5c4d3e2f1a0b", "name": "Demo Admin", "role": "ADMIN" },
+        "targetType": "user",
+        "targetId": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e",
+        "metadata": { "userId": "2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e", "reason": "Reported by the bank" },
+        "ip": "127.0.0.1"
+      }
+    ],
+    "nextCursor": null
+  }
+}
+```
+
+`actor`, `targetType`, `targetId` and `ip` can be `null` (a row no signed-in user wrote; the admin
+panel shows "System"). `metadata` is a JSON object whose keys depend on the action.
+
+---
+
 ## Error codes
 
 Every code the auth endpoints return:
@@ -689,4 +1044,4 @@ Planned in [design.md §9](design.md#9-api-v1), not implemented yet:
 
 | Group | Endpoints | Phase |
 |---|---|---|
-| Admin | `/admin/stats`, `/admin/transactions`, `/admin/agents/:id/float`, `/admin/fees`, `/admin/limits`, `/admin/reconcile` (`/admin/kyc`, `/admin/users` and `/admin/audit-logs` are built in 7a; documented here in Task 8) | 7b |
+| Admin | `/admin/stats`, `/admin/transactions`, `/admin/agents/:id/float`, `/admin/fees`, `/admin/limits`, `/admin/reconcile` | 7b |

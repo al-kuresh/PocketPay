@@ -108,8 +108,9 @@ export function AdminLayout() {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         {!desktop && (
-          // White focus rings on the orange, as in AppShell.
-          <header className="bg-primary-dark pt-safe text-white [&_:focus-visible]:outline-white">
+          // White focus rings on the orange, as in AppShell. Sticky: on a phone the menu button is the only way to the
+          // other pages, so it stays in reach on a long page (the KYC review). z-10: under the toast and dialogs.
+          <header className="sticky top-0 z-10 bg-primary-dark pt-safe text-white [&_:focus-visible]:outline-white">
             <div className="flex h-16 items-center gap-2 px-6">
               <button
                 type="button"
@@ -135,16 +136,20 @@ export function AdminLayout() {
         </main>
       </div>
       {menuOpen && (
-        <Dialog title={t('admin.nav.label')} onClose={close} placement="left" className="w-72 max-w-full p-4 pt-safe">
-          <button
-            type="button"
-            onClick={close}
-            aria-label={t('admin.nav.close')}
-            className="absolute top-4 right-4 flex min-h-11 min-w-11 items-center justify-center rounded-xl text-text hover:bg-surface-sunken"
-          >
-            <X aria-hidden className="size-6" />
-          </button>
-          <AdminMenu onNavigate={close} />
+        // pt-safe on the panel, p-4 inside: on one element pt-safe replaced p-4's top padding.
+        <Dialog title={t('admin.nav.label')} onClose={close} placement="left" className="w-72 max-w-full pt-safe">
+          <div className="relative flex flex-1 flex-col p-4">
+            {/* top-2 right-2: the 44px button's centre lines up with the PocketPay line */}
+            <button
+              type="button"
+              onClick={close}
+              aria-label={t('admin.nav.close')}
+              className="absolute top-2 right-2 flex min-h-11 min-w-11 items-center justify-center rounded-xl text-text hover:bg-surface-sunken"
+            >
+              <X aria-hidden className="size-6" />
+            </button>
+            <AdminMenu onNavigate={close} />
+          </div>
         </Dialog>
       )}
     </div>

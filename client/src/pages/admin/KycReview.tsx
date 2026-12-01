@@ -31,8 +31,16 @@ export function KycReview() {
   const toast = useToast()
   const queryClient = useQueryClient()
   // Fresh on every visit (staleTime 0) and dropped as soon as the page closes (gcTime 0): no full NID or signed link
-  // stays in the cache. Each fetch is one KYC_VIEWED audit row on the server.
-  const query = useQuery({ queryKey: ['admin', 'kyc', 'detail', id], queryFn: () => getKyc(id), gcTime: 0, staleTime: 0 })
+  // stays in the cache. Each fetch is one KYC_VIEWED audit row on the server, so no refetch on focus or reconnect:
+  // an expired link is handled by the image-error refetch below.
+  const query = useQuery({
+    queryKey: ['admin', 'kyc', 'detail', id],
+    queryFn: () => getKyc(id),
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
   const [dialog, setDialog] = useState<'approve' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
   const decide = useMutation({ mutationFn: (body: KycDecision) => reviewKyc(id, body) })
@@ -187,7 +195,7 @@ function KycImage({ src, label, broken, onError }: { src: string; label: string;
           type="button"
           onClick={() => setOpen(true)}
           aria-label={t('admin.kyc.openImage', { label })}
-          className="overflow-hidden rounded-3xl border border-border bg-surface-sunken transition duration-150 ease-out-quint hover:border-border-strong"
+          className="block w-full rounded-3xl border border-border bg-surface-sunken p-2 transition duration-150 ease-out-quint hover:border-border-strong"
         >
           {/* key: a new link is a new <img>, so a refetch really retries */}
           <img key={src} src={src} alt={label} onError={() => onError(src)} className="aspect-3/2 w-full object-contain" />
@@ -207,7 +215,8 @@ function KycImage({ src, label, broken, onError }: { src: string; label: string;
               <X aria-hidden className="size-6" />
             </button>
           </div>
-          <img src={src} alt={label} onError={() => onError(src)} className="min-h-0 w-full flex-1 object-contain" />
+          {/* 3:4 on a phone (room for a portrait selfie), 3:2 from lg. min-h-0: on a short screen the box shrinks and the image stays whole */}
+          <img src={src} alt={label} onError={() => onError(src)} className="aspect-3/4 min-h-0 w-full bg-surface-sunken object-contain lg:aspect-3/2" />
         </Dialog>
       )}
     </figure>

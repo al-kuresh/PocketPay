@@ -80,7 +80,7 @@ export function AuditLog() {
                 wrap: true,
                 cell: (a) =>
                   a.targetType === 'user' && a.targetId ? (
-                    <Link to={`/admin/users/${a.targetId}`} className="inline-flex min-h-11 items-center text-primary-dark underline tabular-nums">
+                    <Link to={`/admin/users/${a.targetId}`} className="inline-flex min-h-11 min-w-11 items-center text-primary-dark underline tabular-nums">
                       {a.targetId.slice(0, 8)}
                     </Link>
                   ) : (

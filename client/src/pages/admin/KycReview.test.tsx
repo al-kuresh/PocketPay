@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
+import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KycDetail } from '../../api/admin'
 import en from '../../i18n/en.json'
@@ -185,6 +186,35 @@ describe('KYC review', () => {
     const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })
     expect(stored).not.toContain('9000000006')
     expect(stored).not.toContain('sig=')
+  })
+
+  it('a window focus or a reconnect does not refetch the detail (each fetch is a KYC_VIEWED audit row)', async () => {
+    await renderPage(PATH)
+    await screen.findByText('9000000006')
+    expect(detailCalls).toBe(1)
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'))
+      onlineManager.setOnline(false)
+      onlineManager.setOnline(true)
+    })
+    // Give a refetch, if one started, time to land.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(detailCalls).toBe(1)
+  })
+
+  it('every image shows whole: object-contain in a fixed 3:2 box on a neutral background, never clipped (tile and full size)', async () => {
+    const { user } = await renderPage(PATH)
+    const tile = await screen.findByRole('img', { name: en.admin.kyc.selfie })
+    expect(tile).toHaveClass('aspect-3/2', 'w-full', 'object-contain')
+    const opener = screen.getByRole('button', { name: `Open ${en.admin.kyc.selfie} full size` })
+    expect(opener).toHaveClass('bg-surface-sunken', 'p-2')
+    // A rounded box with overflow-hidden cuts the image's corners off.
+    expect(opener).not.toHaveClass('overflow-hidden')
+    await user.click(opener)
+    const full = within(dialog()).getByRole('img', { name: en.admin.kyc.selfie })
+    // Full size: a 3:4 box on a phone (a portrait selfie gets twice the room of 3:2), 3:2 from lg.
+    expect(full).toHaveClass('aspect-3/4', 'lg:aspect-3/2', 'w-full', 'min-h-0', 'object-contain', 'bg-surface-sunken')
+    expect(full).not.toHaveClass('object-cover')
   })
 
   it('an unknown submission → the translated error', async () => {
