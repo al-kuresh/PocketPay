@@ -60,5 +60,14 @@ export const photoUploadLimiter = createLimiter({
   keyGenerator: byUser,
 });
 
+/** POST /kyc/resubmit: 5 per hour per user. Each one holds up to 3 × 10 MB in memory and 4 sharp decodes. */
+export const kycResubmitLimiter = createLimiter({ windowMs: 60 * MINUTE, limit: 5, keyGenerator: byUser });
+
+/** Every /admin/* route: 120 per minute per admin, its own budget. */
+export const adminLimiter = createLimiter({ windowMs: MINUTE, limit: 120, keyGenerator: byUser });
+
 /** GET /wallets/lookup: 30 per minute per user, to slow down phone-number enumeration. */
 export const lookupLimiter = createLimiter({ windowMs: MINUTE, limit: 30, keyGenerator: byUser });
+
+/** GET /files/private/* (no login, by design): 300 per minute per IP, its own budget. A page of KYC images is ~3. */
+export const filesLimiter = createLimiter({ windowMs: MINUTE, limit: 300 });

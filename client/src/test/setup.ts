@@ -1,10 +1,12 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import '../i18n'
 import { useSession } from '../stores/session'
 import { server } from './server'
 
+// waitFor/findBy wait up to 3 s, not 1 s: under load (the GNOME indexer, parallel files) 1 s timed out (design.md §15).
+configure({ asyncUtilTimeout: 3000 })
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 // jsdom has no object URLs; ImagePicker previews need one.
 URL.createObjectURL = vi.fn(() => 'blob:preview')

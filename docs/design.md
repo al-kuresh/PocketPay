@@ -155,7 +155,11 @@ Seeded fees are **modelled on bKash's published charges** (checked on 2026-11-23
   - NID back
   - selfie (also used as the profile photo)
 - The admin KYC screen shows the NID number, name and date of birth next to the 3 images. The admin can **approve** (status becomes `ACTIVE`) or **reject** with a reason (status becomes `REJECTED`).
-- A rejected user sees the reason and can re-upload photos and resubmit, which puts the account back to `PENDING_KYC`.
+- **Resubmit (built in Phase 7a):** a `REJECTED` user's Home banner shows the admin's reason and a "Resubmit documents" button → `/kyc/resubmit`: the same 3 image pickers as registration (shrunk on the phone, with the "Do not upload a real NID" banner) and one "Send for review" button.
+  - `POST /kyc/resubmit` (5 an hour per user) accepts only a `REJECTED` user (`409 KYC_RESUBMIT_NOT_ALLOWED` otherwise, checked once before the upload and again under the user's row lock). The images are processed and uploaded first; then one transaction writes 3 new documents and a new `PENDING` submission, sets the user `PENDING_KYC` (a customer goes straight to `ACTIVE` with an `APPROVED` submission when `KYC_AUTO_APPROVE` is on, the registration rule), makes the new selfie's copy the profile photo and audits `KYC_RESUBMITTED`. If the transaction fails, the new objects are deleted (best effort).
+  - Old submissions and their images are kept: the admin sees them as "Earlier submissions" with their reasons.
+  - Two resubmits at once make one submission; the other is a 409.
+  - On success the client stores the returned user, refetches `/me` and `/kyc`, and goes home, where the banner now says "Under review". Anyone who isn't `REJECTED` landing on `/kyc/resubmit` is sent home.
 - Users can change their **profile photo** later from the Profile page. NID images can't be changed after approval.
 - **Upload rules:**
   - JPEG, PNG or WebP only, checked by the file's real content (magic bytes), not just its name
@@ -163,19 +167,25 @@ Seeded fees are **modelled on bKash's published charges** (checked on 2026-11-23
   - resized to at most 1600px wide and re-encoded to WebP on the server, which also strips EXIF metadata such as GPS location
 - **Storage:** Cloudinary.
   - NID images and selfies are stored as **private (authenticated) assets**. The API gives the admin a short-lived signed URL (5 minutes) when they open a KYC review.
+  - **Local storage** (dev and the demo without Cloudinary, `STORAGE_DRIVER=local`): the same 5-minute links, signed by the API itself with an HMAC (`FILE_URL_SECRET`) and served by `GET /api/v1/files/private/*` (§10).
   - The profile photo is served as a separate public copy: a 512×512 WebP crop of the selfie.
   - The database stores only the asset id and metadata, never the image itself.
 
 ### 6.7 Admin panel
+
+**Built in Phase 7a:**
+- **KYC queue:** Pending (oldest first) · Approved · Rejected, with "Load more"; the pending count is a badge on the menu.
+- **KYC review:** the full NID (only here), date of birth and age, phone, role, shop name, account status; the 3 images through 5-minute signed links, each shown whole and openable full size; earlier submissions with their reasons. **Approve** or **Reject with a reason** (5–200 characters, 3 quick reasons), only on the user's latest `PENDING` submission, each through a confirm dialog naming the person. Approval happens only here. Two admins at once: one wins, the other gets a 409 and the page reloads.
+- **Users:** search by phone prefix, name or full 10-digit NID, filter by role and status. **User detail:** masked NID, balance, KYC status (a link to the review), wrong PIN tries, the PIN lock, and the last 10 audit rows about the user. **Freeze / Unfreeze** with a required reason (a freeze ends the user's sessions at once, §10); **Clear PIN lock** while the user is locked.
+- **Audit log:** every row, filtered by action and Dhaka date range, with who, what, the target and the metadata.
+- Every admin write and every KYC view is in the audit log.
+
+**Left for Phase 7b:**
 - Dashboard: user counts, today's transaction volume, platform revenue and total float.
-- Users: search, view, freeze or unfreeze.
-- Unlock account (resets PIN lockout).
-- KYC queue: view NID details + the 3 images side by side, then approve or reject with a reason.
 - Transactions: search by TrxID, phone, type or date.
 - Agent float top-up.
 - Fees and limits editor.
 - **Reconciliation check:** confirms the ledger balances (see §8.4).
-- Audit log viewer.
 
 ---
 
@@ -438,16 +448,26 @@ Base path `/api/v1`. Responses use this shape:
 | POST `/transactions/cash-in` | agent | — |
 | GET `/transactions` | user | Own history (type, from, to, cursor, limit) |
 | GET `/transactions/:trxId` | user | Own receipt |
-| GET `/kyc` | user | Own KYC status (+ rejection reason) |
-| POST `/kyc/resubmit` | rejected user | `multipart/form-data`: new NID front, back, selfie |
-| GET `/admin/stats` | admin | Dashboard numbers |
-| GET `/admin/users` · PATCH `/admin/users/:id/status` | admin | Search users / approve, freeze, unfreeze |
-| GET `/admin/kyc` · GET `/admin/kyc/:id` · PATCH `/admin/kyc/:id` | admin | KYC queue / one review (full NID + 5-minute signed image URLs) / approve or reject |
-| GET `/admin/transactions` | admin | All transactions |
-| POST `/admin/agents/:id/float` | admin | Float top-up |
-| GET/PUT `/admin/fees` · GET/PUT `/admin/limits` | admin | Edit rules |
-| GET `/admin/reconcile` | admin | Ledger check |
-| GET `/admin/audit-logs` | admin | Audit trail |
+| GET `/kyc` | user | Own latest KYC submission: status, rejection reason, dates (`null` for admins) |
+| POST `/kyc/resubmit` | rejected user | `multipart/form-data`: new NID front, back, selfie → a new `PENDING` submission (5 an hour) |
+| GET `/files/private/*key?exp=&sig=` | signed link | One private KYC image (local storage only; the signature is the permission) |
+| GET `/admin/kyc?status&cursor&limit` | admin | KYC queue (+ `pendingCount`) |
+| GET `/admin/kyc/:id` | admin | One review: the full NID, 5-minute signed image links, earlier submissions. Audited (`KYC_VIEWED`), `no-store` |
+| PATCH `/admin/kyc/:id` | admin | `APPROVE`, or `REJECT` with a reason (the only way to approve) |
+| POST `/admin/users/search` | admin | Search users: `q`, `role`, `status`, `cursor`, `limit` in a JSON body (`q` may be a full NID, which never goes in a URL) |
+| GET `/admin/users/:id` | admin | One user: balance, wrong PIN tries, latest KYC, last 10 audit rows |
+| PATCH `/admin/users/:id/status` | admin | `FREEZE` or `UNFREEZE` with a reason |
+| POST `/admin/users/:id/unlock` | admin | Clear a PIN lockout |
+| GET `/admin/audit-logs?actorId&targetId&action&from&to&cursor&limit` | admin | Audit trail |
+| GET `/admin/stats` | admin | Dashboard numbers (7b) |
+| GET `/admin/transactions` | admin | All transactions (7b) |
+| POST `/admin/agents/:id/float` | admin | Float top-up (7b) |
+| GET/PUT `/admin/fees` · GET/PUT `/admin/limits` | admin | Edit rules (7b) |
+| GET `/admin/reconcile` | admin | Ledger check (7b) |
+
+Every `/admin/*` route is `requireAuth` → `requireRole('ADMIN')`, rate limited per admin, and answered with `Cache-Control: no-store`.
+
+**Client routes added in 7a:** `/kyc/resubmit` (a rejected user), `/admin` → `/admin/kyc`, `/admin/kyc/:id`, `/admin/users`, `/admin/users/:id`, `/admin/audit` (admins only; an admin's `/` goes to `/admin/kyc`, anyone else on `/admin/*` goes to `/`).
 
 The 4 money POSTs require an `Idempotency-Key` header (a UUID): `201` for a new transaction, `200` with `replayed: true` for a replay. Full request and response examples: `docs/api.md`.
 
@@ -476,10 +496,16 @@ The 4 money POSTs require an `Idempotency-Key` header (a UUID): `201` for a new 
   - real content checked with `file-type`
   - re-encoded with `sharp`, which strips EXIF
   - KYC images stored privately; only admins get signed, short-lived URLs
-- **NID privacy:** masked in every response except admin KYC review; never written to logs.
+- **Signed KYC image links (local storage):** `/api/v1/files/private/<key>?exp=<unix s>&sig=<base64url HMAC-SHA256(FILE_URL_SECRET, "<key>\n<exp>")>`, valid 300 s, made per request and never stored, logged or audited. The route needs no login (an `<img>` can't send the access token): the signature is the permission. The key must match `kyc/<uuid>/<kind>-<uuid>.webp` and resolve inside `uploads/private`, else 404 (before the signature is checked); an expired or wrong signature is `403 LINK_EXPIRED_OR_INVALID` (compared with `timingSafeEqual`). Served `private, no-store`, `nosniff`, `Referrer-Policy: no-referrer`. `FILE_URL_SECRET` (at least 32 characters, `openssl rand -base64 48`) is required when `STORAGE_DRIVER=local`; without it the server won't start. The request log drops query strings, so `sig` never reaches a log. The client keeps the KYC detail in memory only (`gcTime: 0`) and never refetches it on focus or reconnect.
+- **Signed-file route limit:** `/api/v1/files/private/*` needs no login, so it has its own **per-IP** limit, **300 a minute** (a KYC review loads 3 images; an image-error retry a few more). Guessing a signature isn't feasible, so this is about load: each request costs a regex, an HMAC and maybe a disk read.
+- **Admin routes:** their own rate limit, **120 a minute per admin**; `Cache-Control: no-store` on every `/admin/*` response, errors included (full phones and the full NID must not sit in a browser or proxy cache). Admins can't act on admins, themselves included (`422 CANNOT_MODIFY_ADMIN`). Every status change locks the user's row and changes state only from the expected one, else `409`.
+- **A freeze ends the user's sessions at once:** the same transaction revokes every refresh token, so their next refresh is `401`; a still-valid access token can't move money (the money guard re-reads the status, `403 ACCOUNT_NOT_ACTIVE`), and login answers `403 ACCOUNT_FROZEN`. The access token itself lives out its 15 minutes for read-only pages.
+- **KYC views are audited:** every `GET /admin/kyc/:id` writes a `KYC_VIEWED` row (`{ submissionId, userId }`, targeting the user). Audit metadata never holds an NID, image, URL, PIN or token.
+- **Split-domain deploy (for Phase 9/10):** Helmet sends `Cross-Origin-Resource-Policy: same-origin` on every response, `/files` included. Today the client builds relative image links, served from the page's own origin (the Vite proxy in dev), so it passes. If the API ends up on its own domain with the client elsewhere, `/api/v1/files/*` needs `Cross-Origin-Resource-Policy: cross-origin` (or `same-site`), or the images won't load. Decide with the cookie question below.
+- **NID privacy:** masked in every response except admin KYC review; never written to logs and **never in a URL**. Hosting access logs (Vercel, Render, Railway) record full URLs outside anything this code can redact, so a request that may carry an NID sends it in a body: the admin users search is `POST /admin/users/search`, not `GET ?q=`. The client keeps search results in memory only while Users is open (`gcTime: 0`), as it does the KYC detail.
 - **Phone numbers in logs:** the request log records the method and the path **without the query string** (no `req.query`), because `GET /wallets/lookup?phone=` would otherwise log a full phone number. Header redaction (authorization, cookies) is unchanged.
 - **Receiver privacy:** the receiver lookup requires an `ACTIVE` caller, so an account still in KYC or rejected can't enumerate who is on PocketPay. A receiver's balance never shows through the cap: the preview doesn't check the cap, and the guard checks the sender's own balance before it (§8.4). A Cash In customer's limits don't show either: the preview only checks things about the caller, and the POST's `RECEIVER_LIMIT_EXCEEDED` carries no details.
-- **Audit log:** logins, failed PINs, admin actions (including every time an admin views a KYC record) and failed PINs and lockouts on money requests. Not every money movement: the `transactions` row is that record (§8.4).
+- **Audit log:** logins, failed PINs, admin actions (including every time an admin views a KYC record), KYC resubmits, and failed PINs and lockouts on money requests. Not every money movement: the `transactions` row is that record (§8.4).
 - **Cross-site cookies:** if the frontend and API end up on different domains, the cookie needs `SameSite=None; Secure`. The alternative is serving the API behind the frontend's domain. Decide at deploy time (§12).
 
 ---
@@ -525,6 +551,14 @@ The 4 money POSTs require an `Idempotency-Key` header (a UUID): `201` for a new 
   - camera/gallery image picker with preview, retake and a size check before upload
   - a "Do not upload a real NID" banner on the live demo
 - **KYC pending screen:** a friendly "Your account is under review" page; money actions are disabled until approval.
+- **KYC rejected:** Home's banner shows the admin's reason and a "Resubmit documents" button to the Resubmit page (§6.6); money actions stay disabled.
+- **Admin panel (Phase 7a):** the same tokens, fonts, buttons, chips and toast in a wider layout; detailed rules in `design/TASTE.md` ("Admin panel").
+  - **From `lg` (1024px):** a 240px white sidebar (PocketPay; KYC review with the pending-count badge, Users, Audit log; the language pill, the admin's name and Log out at the bottom), sticky at full height. Content on `canvas`, up to 1200px (`max-w-admin`), with the page title on top.
+  - **Below `lg`:** the `primary-dark` app bar with the title and a menu button, **sticky** (on a phone the menu button is the only way to the other pages); the menu opens in a sheet from the left that traps focus.
+  - **Tables from `lg`, cards below** (one `DataTable`): `text-sm` rows, a sticky header, label/value lines on the cards.
+  - Status badges by meaning, always with text. Every decision (approve, reject, freeze, unfreeze) goes through a `ConfirmDialog` that names the person.
+  - **KYC images are always shown whole:** `object-contain` on `surface-sunken` in a fixed box (3:2 tiles; full size 3:4 on a phone, 3:2 from `lg`), never cropped, so a portrait selfie and a landscape card both show completely.
+  - No stitch in the admin panel.
 - **States everywhere:** loading skeletons, empty states, translated errors (a toast for a failed action, and the generic error toast for any uncaught error or rejected promise; an inline alert that stays on screen when a page's data fails to load), and money actions disabled, not hidden, while KYC is pending or rejected.
 - **Accessibility basics:** labels on inputs, visible focus, enough colour contrast.
 - **Home hero:** a `primary-dark` block with `rounded-b-3xl` corners holds the greeting and the stitched pocket with the balance (white text at 5.2:1, so the small labels are fine). No gradients anywhere.
@@ -636,7 +670,7 @@ The approved direction is the canvas "PocketPay redesign: Kantha direction" (scr
 | 4 | Wallet + ledger | Done | Prisma schema migrated; seed creates system wallets, admin and demo users; ledger service + reconciliation; tests pass |
 | 5 | Money flows | Done | Send Money, Cash In, Cash Out, Payment, preview, idempotency, limits, fees; concurrency test passes |
 | 6 | Frontend screens | Done | All customer, agent and merchant screens connected to the API; works on phone-sized screens; Profile screen with change PIN (PATCH /auth/pin) and change profile photo (PUT /me/photo), including their API endpoints |
-| 7 | Admin panel + KYC review |  | All admin pages working; KYC review with signed image URLs, approve/reject/resubmit end-to-end |
+| 7 | Admin panel + KYC review | 7a done, 7b next | All admin pages working; KYC review with signed image URLs, approve/reject/resubmit end-to-end |
 | 8 | Tests + CI |  | Coverage of the critical paths; GitHub Actions green on PRs |
 | 9 | Docker + production config |  | API Dockerfile; env validation; production logging; CORS/cookies set for the real domains |
 | 10 | Deploy |  | Live frontend + API + DB; demo accounts work on the live link |
@@ -707,6 +741,19 @@ The approved direction is the canvas "PocketPay redesign: Kantha direction" (scr
 - AH. **The amount doesn't morph into Sent; it rises instead.** When the morph ran, the Sent amount was still invisible (the rise holds it at `opacity: 0` for its 500 ms delay), so Confirm's total flew up and faded into nothing, then the amount rose on its own. The two cancel out, so one had to go, and the rise is TASTE's one signature moment. The numbers differ too (৳505.00 total → ৳500.00 sent), so a morph between them read oddly anyway.
 - AI. **Preview has its own rate limit, 60 a minute per user**, though the Phase 6b plan said "no server changes". The keypad's fee line calls preview on every settled amount (after a 500 ms settle, cached for 60 s), so sharing the money POSTs' 30 a minute was too tight: a few edited amounts could use up the budget the payment itself needs. The trade-off is accepted on purpose: a preview returns the receiver's name, masked, the same as the lookup, so one account can now resolve up to 30 (lookup) + 60 (preview) = 90 numbers a minute, up from 30 + 30 shared with sends. It is masked names only, per user, after `requireAuth`. To be revisited in Phase 9's rate-limit review.
 - AJ. **Hold to send works with TalkBack; no separate tap path for screen readers.** TalkBack's double tap and hold sends: tested on an S24 Ultra in Samsung Internet on 2026-11-26. So the button keeps no `onClick`, and a screen-reader user sends with the same deliberate gesture as everyone else.
+
+**Phase 7a, admin KYC review, users and the audit log (2026-11-27):**
+- AK. **Approval only through KYC review.** `PATCH /admin/users/:id/status` takes `FREEZE` and `UNFREEZE` only; an account becomes `ACTIVE` from `PENDING_KYC` only by approving its latest `PENDING` submission (`PATCH /admin/kyc/:id`). One path means an approval always has a reviewed submission, a reviewer and an audit row behind it.
+- AL. **A freeze revokes every refresh token** in the same transaction, so the frozen user is out within one access-token life (≤ 15 minutes, read-only) and can't move money at all (the money guard re-reads the status). Access tokens stay stateless; no per-request status lookup was added.
+- AM. **Local storage signs its own links with an HMAC** (`FILE_URL_SECRET`, 300 s, `/api/v1/files/private/*`) instead of `501 Not implemented`. Dev and a Cloudinary-less demo can show KYC images with the same rules as Cloudinary's signed URLs. Cloudinary is unchanged.
+- AN. **Two new demo KYC accounts:** Jamal Uddin (`01800000006`, AGENT, one `PENDING` submission) and Nusrat Jahan (`01800000007`, CUSTOMER, `REJECTED` with "The NID photo is blurry…"), PIN `48213`, no money. The other 4 demo users get an `APPROVED` submission, only if they have none yet (the seed stays re-runnable). The live demo's queue will get used up by visitors; a scheduled re-seed of these two is a Phase 10 question.
+- AO. **KYC audit rows target the user** (`targetType: 'user'`, `targetId: userId`), with the submission id in the metadata, so "the last 10 audit rows about this user" includes KYC views and decisions.
+- AP. **The freeze ∥ unfreeze test asserts a serial outcome, not "at most one change".** With a correct lock, an unfreeze that waits behind a freeze legitimately succeeds afterwards (two serial changes), so the plan's wording couldn't hold. The test accepts only "freeze only → FROZEN" or "freeze then unfreeze → ACTIVE", with matching audit rows. Because an unfreeze can never win against an `ACTIVE` row, that test can't catch a missing lock, so a **freeze ∥ freeze** test (10 rounds, one 200 and one 409 each) was added, and it does.
+- AQ. **No refetch on window focus or reconnect for the KYC detail.** Each fetch writes a `KYC_VIEWED` row, so a refetch on every tab switch or reconnect would record views nobody made. An expired link is still handled: the first image error refetches the detail once per visit.
+- AR. **Testing Library waits 3 s, not 1 s** (`asyncUtilTimeout: 3000` in `client/src/test/setup.ts`). Under load (the GNOME file indexer plus 25 test files) the default 1 s `waitFor` timed out in random, unrelated tests. 3 s still fails a hung test quickly; a test that passes doesn't wait longer.
+- AS. **KYC images are shown whole, never cropped:** `object-contain` on `surface-sunken` in a fixed box: 3:2 tiles with padding (a rounded `overflow-hidden` tile cut the image's corners), and full size 3:4 on a phone (a portrait selfie gets twice the room of 3:2) and 3:2 from `lg`. On a short screen the full-size box shrinks and the image still fits.
+- AT. **The admin app bar is sticky on phones**, unlike the customer app bar: the admin has no bottom nav, so the menu button must stay in reach on a long page (the KYC review is about 1,640px tall at 390px).
+- AU. **The users search is `POST /admin/users/search`, not `GET /admin/users?q=`** (Phase 7a review, R1). The 7a plan both banned the full NID from URLs and specified an exact-NID match in `?q=`; the URL rule wins. Hosting access logs keep full URLs, beyond the app's own query-string-free request log. The search reads and changes nothing, so a POST is not RESTful in the strict sense; that is the accepted cost. All fields moved to the body (not only an NID-shaped `q`), so there is one way to search and the client can't pick the wrong one. The client query uses `gcTime: 0`, so results that an NID matched leave the cache when the admin leaves Users. `GET /admin/users/:id` is unchanged (an id, not an NID).
 
 ## 16. Left to the builder
 - Exact component styling within the §11 palette (decided in Phase 6).
