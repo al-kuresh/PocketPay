@@ -121,13 +121,18 @@ export function AdminLayout() {
               >
                 <Menu aria-hidden className="size-6" />
               </button>
-              <h1 className="flex-1 truncate font-display text-xl font-semibold">{title}</h1>
+              <h1 tabIndex={-1} className="flex-1 truncate font-display text-xl font-semibold">{title}</h1>
             </div>
           </header>
         )}
         <main className="flex flex-1 flex-col px-6 py-6 lg:px-8 lg:py-8">
           <div className="mx-auto flex w-full max-w-admin flex-col gap-6">
-            {desktop && <h1 className="font-display text-xl font-semibold text-text">{title}</h1>}
+            {desktop && (
+              // tabIndex -1: a page moves focus here when the control that had it goes away (after an admin decision).
+              <h1 tabIndex={-1} className="font-display text-xl font-semibold text-text">
+                {title}
+              </h1>
+            )}
             {/* A page's chunk loads inside the layout, so the sidebar stays put. aria-busy: renderPage waits for it. */}
             <Suspense fallback={<div aria-busy="true" className="h-32 animate-pulse rounded-3xl bg-surface-sunken" />}>
               <Outlet />

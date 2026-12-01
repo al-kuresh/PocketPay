@@ -10,6 +10,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/toast-context'
 import { errorMessage } from '../../i18n/errors'
 import { formatDateTime } from '../../lib/dates'
+import { useFocusHeading } from '../../lib/focus'
 import { toLangDigits } from '../../lib/digits'
 import { formatTaka } from '../../lib/money'
 import { useLanguage } from '../../stores/language'
@@ -31,6 +32,8 @@ export function UserDetail() {
   const [reason, setReason] = useState('')
   const status = useMutation({ mutationFn: (body: { action: Action; reason: string }) => changeUserStatus(id, body) })
   const unlock = useMutation({ mutationFn: () => unlockUser(id) })
+  // Freeze, Unfreeze and Clear PIN lock each remove the button that had focus.
+  const focusHeading = useFocusHeading()
   // The detail and the lists (their status badges).
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
 
@@ -62,6 +65,7 @@ export function UserDetail() {
       onSuccess: () => {
         toast.show(t(body.action === 'FREEZE' ? 'admin.users.frozen' : 'admin.users.unfrozen', { name }), 'success')
         close()
+        focusHeading()
       },
       onError: (err) => {
         toast.show(errorMessage(t, err))
@@ -72,7 +76,10 @@ export function UserDetail() {
   }
   function clearLock() {
     unlock.mutate(undefined, {
-      onSuccess: (r) => toast.show(r.unlocked ? t('admin.users.unlocked', { name }) : t('admin.users.notLocked'), 'success'),
+      onSuccess: (r) => {
+        toast.show(r.unlocked ? t('admin.users.unlocked', { name }) : t('admin.users.notLocked'), 'success')
+        focusHeading()
+      },
       onError: (err) => toast.show(errorMessage(t, err)),
       onSettled: refresh,
     })

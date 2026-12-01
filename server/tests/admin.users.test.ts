@@ -42,6 +42,7 @@ async function user(opts: { status?: UserStatus; role?: Exclude<Role, 'ADMIN'>; 
 
 const as = (token: string) => ({ Authorization: `Bearer ${token}` });
 const get = (url: string, token = admin.token) => request(app).get(url).set(as(token));
+const search = (body: object = {}, token = admin.token) => request(app).post(`${API}/search`).set(as(token)).send(body);
 const setStatus = (id: string, body: object, token = admin.token) =>
   request(app).patch(`${API}/${id}/status`).set(as(token)).send(body);
 const unlock = (id: string, token = admin.token) => request(app).post(`${API}/${id}/unlock`).set(as(token));
@@ -59,7 +60,7 @@ describe('admin only', () => {
     const c = await user();
     const target = await user();
     for (const res of [
-      await get(API, c.token),
+      await search({}, c.token),
       await get(`${API}/${target.user.id}`, c.token),
       await setStatus(target.user.id, FREEZE, c.token),
       await unlock(target.user.id, c.token),
@@ -72,14 +73,22 @@ describe('admin only', () => {
   });
 });
 
-describe('GET /admin/users', () => {
+describe('GET /admin/users (replaced by POST /admin/users/search)', () => {
+  it('is gone: 404, with or without a query string', async () => {
+    await user();
+    expect((await get(API)).status).toBe(404);
+    expect((await get(`${API}?q=0171000`)).status).toBe(404);
+  });
+});
+
+describe('POST /admin/users/search', () => {
   it('lists newest first with the list fields and a masked NID only', async () => {
     const a = await user({ name: 'Older One' });
     const b = await user({ name: 'Newer One', role: 'MERCHANT' });
     await prisma.user.update({ where: { id: a.user.id }, data: { createdAt: new Date('2026-11-01T00:00:00Z') } });
     await createSubmission(storage, b.user.id, { status: 'APPROVED' });
 
-    const res = await get(`${API}?role=MERCHANT`);
+    const res = await search({ role: 'MERCHANT' });
 
     expect(res.status).toBe(200);
     expect(res.body.data.items).toEqual([
@@ -96,7 +105,7 @@ describe('GET /admin/users', () => {
         createdAt: b.user.createdAt.toISOString(),
       },
     ]);
-    const all = await get(API);
+    const all = await search();
     expect(ids(all)).toEqual([b.user.id, admin.user.id, a.user.id]);
     for (const u of [a, b, admin]) expect(JSON.stringify(all.body)).not.toContain(u.user.nidNumber);
   });
@@ -105,14 +114,14 @@ describe('GET /admin/users', () => {
     const rahim = await user({ name: 'Rahim Uddin' });
     const karim = await user({ name: 'Karim Hossain' });
 
-    expect(ids(await get(`${API}?q=${rahim.user.phone}`))).toEqual([rahim.user.id]);
-    expect(new Set(ids(await get(`${API}?q=0171000`)))).toEqual(new Set([rahim.user.id, karim.user.id]));
-    expect(ids(await get(`${API}?q=rahim`))).toEqual([rahim.user.id]);
-    expect(ids(await get(`${API}?q=OSSA`))).toEqual([karim.user.id]);
-    expect(ids(await get(`${API}?q=${karim.user.nidNumber}`))).toEqual([karim.user.id]);
+    expect(ids(await search({ q: rahim.user.phone }))).toEqual([rahim.user.id]);
+    expect(new Set(ids(await search({ q: '0171000' })))).toEqual(new Set([rahim.user.id, karim.user.id]));
+    expect(ids(await search({ q: 'rahim' }))).toEqual([rahim.user.id]);
+    expect(ids(await search({ q: 'OSSA' }))).toEqual([karim.user.id]);
+    expect(ids(await search({ q: karim.user.nidNumber }))).toEqual([karim.user.id]);
     // 9 digits of an NID: not a phone prefix, and NIDs only match in full.
-    expect(ids(await get(`${API}?q=${karim.user.nidNumber.slice(0, 9)}`))).toEqual([]);
-    expect(ids(await get(`${API}?q=nobody`))).toEqual([]);
+    expect(ids(await search({ q: karim.user.nidNumber.slice(0, 9) }))).toEqual([]);
+    expect(ids(await search({ q: 'nobody' }))).toEqual([]);
   });
 
   it('filters by role and status, pages with nextCursor, and rejects bad filters', async () => {
@@ -124,7 +133,7 @@ describe('GET /admin/users', () => {
     let cursor: string | null = null;
     let pages = 0;
     do {
-      const res = await get(`${API}?status=FROZEN&limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+      const res = await search({ status: 'FROZEN', limit: 2, ...(cursor && { cursor }) });
       seen.push(...ids(res));
       cursor = res.body.data.nextCursor;
       pages++;
@@ -132,18 +141,22 @@ describe('GET /admin/users', () => {
     expect(pages).toBe(3);
     expect(seen).toEqual([...frozen].reverse());
 
-    expect((await get(`${API}?role=AGENT`)).body.data.items).toHaveLength(1);
-    expect((await get(`${API}?status=SLEEPING`)).status).toBe(400);
-    expect((await get(`${API}?cursor=abc`)).status).toBe(400);
+    expect((await search({ role: 'AGENT' })).body.data.items).toHaveLength(1);
+    for (const bad of [{ status: 'SLEEPING' }, { cursor: 'abc' }, { q: 1234567890 }, { q: 'x'.repeat(61) }, { q: '  ' }, { limit: 51 }]) {
+      const res = await search(bad);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
   });
 
   it('every response is Cache-Control: no-store (full phone numbers), errors included', async () => {
     await user();
-    const res = await get(API);
+    const res = await search();
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
+    expect((await search({ status: 'SLEEPING' })).headers['cache-control']).toBe('no-store'); // 400
     expect((await get(`${API}/${randomUUID()}`)).headers['cache-control']).toBe('no-store'); // 404
-    expect((await request(app).get(API)).headers['cache-control']).toBe('no-store'); // 401
+    expect((await request(app).post(`${API}/search`).send({})).headers['cache-control']).toBe('no-store'); // 401
   });
 });
 

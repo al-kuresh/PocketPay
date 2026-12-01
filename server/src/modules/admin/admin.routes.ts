@@ -6,13 +6,12 @@ import { validateBody, validateParams, validateQuery } from '../../middlewares/v
 import {
   type AuditListQuery,
   type KycListQuery,
-  type UsersListQuery,
   auditListQuery,
   idParams,
   kycListQuery,
   kycReviewBody,
   userStatusBody,
-  usersListQuery,
+  usersSearchBody,
 } from './admin.schemas';
 import type { Actor } from './admin.shared';
 import { listAudit } from './audit.service';
@@ -48,8 +47,9 @@ export function createAdminRouter(deps: { storage: StorageProvider }): Router {
     res.json({ success: true, data: await reviewKyc(idOf(res), req.body, actor(req)) });
   });
 
-  router.get('/users', validateQuery(usersListQuery), async (_req, res) => {
-    res.json({ success: true, data: await listUsers(res.locals.query as UsersListQuery) });
+  // A POST so the search term (it may be a full NID) travels in the body, never in the URL.
+  router.post('/users/search', validateBody(usersSearchBody), async (req, res) => {
+    res.json({ success: true, data: await listUsers(req.body) });
   });
 
   router.get('/users/:id', validateParams(idParams), async (_req, res) => {

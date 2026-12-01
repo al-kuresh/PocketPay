@@ -88,8 +88,11 @@ export async function reviewKyc(id: string, body: KycDecision) {
   return data.data
 }
 
-export const listUsers = (params: { q?: string; role?: Role; status?: UserStatus; cursor?: string }) =>
-  get<Page<AdminUser>>('/admin/users', params)
+/** A POST: the search term may be a full NID, which never goes in a URL. */
+export async function searchUsers(body: { q?: string; role?: Role; status?: UserStatus; cursor?: string }) {
+  const { data } = await api.post<Envelope<Page<AdminUser>>>('/admin/users/search', body)
+  return data.data
+}
 
 export const getUser = (id: string) => get<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`)
 

@@ -2,7 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { listUsers, type AdminUser } from '../../api/admin'
+import { searchUsers, type AdminUser } from '../../api/admin'
 import type { Role, UserStatus } from '../../api/types'
 import { ChipGroup } from '../../components/ui/ChipGroup'
 import { DataTable } from '../../components/ui/DataTable'
@@ -29,9 +29,11 @@ export function Users() {
     return () => clearTimeout(timer)
   }, [text])
 
+  // gcTime 0: the results (a search may be a full NID) leave the cache as soon as the page closes.
   const list = useInfiniteQuery({
     queryKey: ['admin', 'users', 'list', { q, role, status }],
-    queryFn: ({ pageParam }) => listUsers({ q: q || undefined, role: role || undefined, status: status || undefined, cursor: pageParam }),
+    gcTime: 0,
+    queryFn: ({ pageParam }) => searchUsers({ q: q || undefined, role: role || undefined, status: status || undefined, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   })

@@ -5,6 +5,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
+import { env } from '../src/config/env';
 import { LocalStorage } from '../src/lib/storage/local';
 import { MemoryStorage } from '../src/lib/storage/memory';
 
@@ -168,6 +169,27 @@ describe('GET /api/v1/files/private/*key', () => {
   it('is 404 for a missing file with a valid signature', async () => {
     const res = await request(app).get(await storage.signedUrl(kycKey(), 300));
     expect(res.status).toBe(404);
+  });
+
+  it('rate-limits per IP: the 301st request in a minute is 429, and the budget is its own', async () => {
+    // Limiters skip when NODE_ENV is 'test'; switch that off for this test only.
+    const nodeEnv = env.NODE_ENV;
+    env.NODE_ENV = 'development';
+    try {
+      const url = await storage.signedUrl(await stored(), 300);
+      for (let i = 1; i <= 300; i++) {
+        const res = await request(app).get(url);
+        if (res.status !== 200) expect.fail(`request ${i} was ${res.status}`);
+      }
+      const blocked = await request(app).get(url);
+      expect(blocked.status).toBe(429);
+      expect(blocked.body.error.code).toBe('RATE_LIMITED');
+      // Another per-IP limiter (login) still has its full budget.
+      const login = await request(app).post('/api/v1/auth/login').send({ phone: '01700000000', pin: '12345' });
+      expect(login.status).not.toBe(429);
+    } finally {
+      env.NODE_ENV = nodeEnv;
+    }
   });
 
   it('is not mounted when the app uses another storage driver', async () => {

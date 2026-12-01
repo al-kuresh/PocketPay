@@ -43,6 +43,7 @@ gets `401 UNAUTHENTICATED`.
 | `GET /wallets/lookup` | 30 per minute | **user** |
 | `POST /kyc/resubmit` | 5 per hour | **user** |
 | every `/admin/*` route | 120 per minute, its own budget | **user** (the admin) |
+| `GET /files/private/*key` | 300 per minute, its own budget | client IP (no login on this route) |
 
 The PIN-change, money, preview, lookup, resubmit and admin limits count per signed-in user, not per IP: on Bangladeshi mobile
 networks many phones share one IP (CGNAT).
@@ -626,6 +627,7 @@ valid for **300 s**. Never build one by hand; use the link the KYC detail gives.
 |---|---|
 | `404 NOT_FOUND` | the key isn't `kyc/<uuid>/<kind>-<uuid>.webp`, contains `..`, resolves outside the private folder, or the file is missing. Checked **before** the signature |
 | `403 LINK_EXPIRED_OR_INVALID` | `exp` is in the past, missing, repeated or not an integer, or `sig` doesn't match (a changed key, `exp` or `sig`) |
+| `429 RATE_LIMITED` | more than 300 requests in a minute from this IP |
 
 The request log drops the query string, so `sig` is never logged.
 
@@ -789,11 +791,13 @@ admins deciding at once get one `200` and one `409 KYC_ALREADY_REVIEWED`.
 | `409 USER_STATUS_CHANGED` | the user isn't `PENDING_KYC` (for example, frozen meanwhile). `details: { status }` |
 | `400 VALIDATION_ERROR` | no `decision`, or a REJECT reason under 5 or over 200 characters |
 
-### `GET /admin/users`
+### `POST /admin/users/search`
 
-Search users. Newest first.
+Search users. Newest first. A `POST` with a JSON body, not a query string, because `q` may be a
+full NID and the NID never goes in a URL (hosting access logs keep URLs). It reads and changes
+nothing; there is no `GET /admin/users` (`404`).
 
-| Query | Rules |
+| Body field | Rules |
 |---|---|
 | `q` | optional, 1–60 characters (Bangla digits accepted): a **phone prefix**, or **part of a name** (any case), or a **full 10-digit NID** (exact; a 9-digit number matches no NID) |
 | `role` | optional: `CUSTOMER` · `AGENT` · `MERCHANT` · `ADMIN` |
@@ -801,7 +805,9 @@ Search users. Newest first.
 | `cursor`, `limit` | paging, see above |
 
 ```bash
-curl -s "$API/admin/users?q=01800000006" -H "Authorization: Bearer $ADMIN_TOKEN"
+curl -s -X POST $API/admin/users/search \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"q":"01800000006"}'
 ```
 
 **200**

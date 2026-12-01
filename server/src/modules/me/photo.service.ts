@@ -17,7 +17,8 @@ export async function changeProfilePhoto(input: {
   storage: StorageProvider;
 }): Promise<PublicUser> {
   const { userId, image, storage } = input;
-  // The access token is stateless (up to 15 min): re-read the status before any work.
+  // The access token is stateless (up to 15 min): re-read the status before any work. A cheap early refusal;
+  // the check that counts is the one under the row lock below.
   const owner = await prisma.user.findUnique({ where: { id: userId }, select: { status: true } });
   if (!owner) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in again');
   if (owner.status === 'FROZEN') throw accountFrozen();
@@ -37,9 +38,11 @@ export async function changeProfilePhoto(input: {
     result = await prisma.$transaction(async (tx) => {
       // Row lock: of two parallel uploads, the second sees the first's key as the old one,
       // so no uploaded photo is left without a pointer to it.
-      const [row] = await tx.$queryRaw<{ profile_photo_key: string | null }[]>`
-        SELECT profile_photo_key FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+      const [row] = await tx.$queryRaw<{ profile_photo_key: string | null; status: string }[]>`
+        SELECT profile_photo_key, status::text AS status FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
       if (!row) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in again');
+      // A freeze may have committed since the early check: under the lock it can't change any more.
+      if (row.status === 'FROZEN') throw accountFrozen();
       const oldKey = row.profile_photo_key;
 
       await tx.userDocument.create({

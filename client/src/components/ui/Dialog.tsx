@@ -48,7 +48,8 @@ export function Dialog({ title, showTitle = false, onClose, placement = 'center'
     const first = all[0]
     const last = all[all.length - 1]
     const at = document.activeElement
-    if (e.shiftKey && (at === first || !panel.current.contains(at))) {
+    // The panel itself has focus while ConfirmDialog is busy: Shift+Tab from it would otherwise leave the dialog.
+    if (e.shiftKey && (at === first || at === panel.current || !panel.current.contains(at))) {
       e.preventDefault()
       last.focus()
     } else if (!e.shiftKey && (at === last || !panel.current.contains(at))) {

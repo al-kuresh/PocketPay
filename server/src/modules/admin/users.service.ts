@@ -6,7 +6,7 @@ import { maskNid } from '../../utils/mask';
 import { poishaToString } from '../../utils/money';
 import { LEDGER_TX_OPTIONS } from '../ledger/ledger.service';
 import { type Actor, LATEST_FIRST, lockUser, pageArgs, toPage, userNotFound, userStatusChanged } from './admin.shared';
-import type { UserStatusBody, UsersListQuery } from './admin.schemas';
+import type { UserStatusBody, UsersSearchBody } from './admin.schemas';
 import { recentAuditFor } from './audit.service';
 
 const NEWEST_FIRST = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
@@ -27,7 +27,7 @@ const toUserItem = (u: User & { kycSubmissions: { status: KycStatus }[] }) => ({
 });
 
 /** Search users, newest first, keyset-paged. */
-export async function listUsers(q: UsersListQuery) {
+export async function listUsers(q: UsersSearchBody) {
   const where: Prisma.UserWhereInput = {
     role: q.role,
     status: q.status,

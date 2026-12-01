@@ -147,6 +147,52 @@ describe('KYC review', () => {
     await waitFor(() => expect(detailCalls).toBe(2))
   })
 
+  it('while sending, focus sits on the dialog and Tab / Shift+Tab stay inside; after a 500 it is back on Confirm, still trapped', async () => {
+    let release: (() => void) | undefined
+    server.use(
+      http.patch(`/api/v1/admin/kyc/${SUBMISSION_ID}`, async () => {
+        await new Promise<void>((r) => (release = r))
+        return HttpResponse.json(apiError('INTERNAL_ERROR'), { status: 500 })
+      }),
+    )
+    const { user } = await renderPage(PATH)
+    await user.click(await screen.findByRole('button', { name: en.admin.kyc.reject }))
+    await user.click(within(dialog()).getByRole('button', { name: en.admin.kyc.quick.blurry }))
+    const confirm = within(dialog()).getByRole('button', { name: en.admin.kyc.reject })
+    await user.click(confirm)
+    await waitFor(() => expect(release).toBeDefined())
+    expect(confirm).toBeDisabled()
+    expect(dialog()).toHaveFocus()
+    const staysInside = async () => {
+      for (const shift of [true, false, false, false, false, true, true, true, true, true]) {
+        await user.tab({ shift })
+        expect(dialog().contains(document.activeElement), `after ${shift ? 'Shift+Tab' : 'Tab'}`).toBe(true)
+      }
+    }
+    await staysInside()
+
+    release!()
+    await waitFor(() => expect(confirm).toBeEnabled())
+    expect(dialog()).toBeInTheDocument() // the reason is kept for another try
+    expect(confirm).toHaveFocus()
+    await staysInside()
+  })
+
+  it.each([
+    ['approve', en.admin.kyc.approve, 'APPROVED'],
+    ['reject', en.admin.kyc.reject, 'REJECTED'],
+  ] as const)('after a successful %s, focus moves to the page heading (the buttons are gone)', async (_, label, status) => {
+    const { user } = await renderPage(PATH)
+    await user.click(await screen.findByRole('button', { name: label }))
+    if (status === 'REJECTED') await user.click(within(dialog()).getByRole('button', { name: en.admin.kyc.quick.blurry }))
+    detail = (n) => kycDetail({ status, reviewedBy: { id: 'a', name: 'Demo Admin' }, reviewedAt: '2026-11-26T06:00:00.000Z' }, n)
+    await user.click(within(dialog()).getByRole('button', { name: label }))
+    expect(await screen.findByText(en.admin.kyc.reviewedNote)).toBeInTheDocument()
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveAttribute('tabindex', '-1')
+    expect(heading).toHaveFocus()
+  })
+
   it.each(['KYC_ALREADY_REVIEWED', 'KYC_NOT_LATEST', 'USER_STATUS_CHANGED'] as const)('409 %s → the translated toast and a refetch', async (code) => {
     patchAnswer = () => HttpResponse.json(apiError(code), { status: 409 })
     const { user } = await renderPage(PATH)

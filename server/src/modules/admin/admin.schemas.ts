@@ -18,14 +18,17 @@ export const reasonSchema = z.string().trim().min(5).max(200);
 export const kycListQuery = z.object({ status: z.enum(KycStatus).default('PENDING'), ...page });
 export type KycListQuery = z.infer<typeof kycListQuery>;
 
-/** GET /admin/users. `q`: a phone prefix, part of a name, or a full 10-digit NID. */
-export const usersListQuery = z.object({
+/**
+ * POST /admin/users/search. `q`: a phone prefix, part of a name, or a full 10-digit NID. A body, not a query
+ * string: the full NID is never in a URL (hosting access logs keep URLs).
+ */
+export const usersSearchBody = z.object({
   q: z.string().trim().min(1).max(60).transform(toAsciiDigits).optional(),
   role: z.enum(Role).optional(),
   status: z.enum(UserStatus).optional(),
   ...page,
 });
-export type UsersListQuery = z.infer<typeof usersListQuery>;
+export type UsersSearchBody = z.infer<typeof usersSearchBody>;
 
 /** PATCH /admin/users/:id/status. Approval is not here: it only happens through KYC review. */
 export const userStatusBody = z.object({ action: z.enum(['FREEZE', 'UNFREEZE']), reason: reasonSchema });

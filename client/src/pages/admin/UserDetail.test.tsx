@@ -99,6 +99,25 @@ describe('User detail', () => {
     expect(screen.queryByRole('button', { name: en.admin.users.unlock })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['freeze', 'ACTIVE', en.admin.users.freeze, 'FROZEN'],
+    ['unfreeze', 'FROZEN', en.admin.users.unfreeze, 'ACTIVE'],
+  ] as const)('after a successful %s, focus moves to the page heading (the button is gone)', async (_, from, label, to) => {
+    detail = userDetail({ status: from })
+    statusAnswer = () => {
+      detail = userDetail({ status: to })
+      return HttpResponse.json({ success: true, data: { id: JAMAL_ID, status: to } })
+    }
+    const { user } = await renderPage(PATH)
+    await user.click(await screen.findByRole('button', { name: label }))
+    await user.type(within(dialog()).getByRole('textbox', { name: en.admin.reason.label }), 'Fraud report')
+    await user.click(within(dialog()).getByRole('button', { name: label }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument())
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveAttribute('tabindex', '-1')
+    expect(heading).toHaveFocus()
+  })
+
   it('409 USER_STATUS_CHANGED → the translated toast and a refetch', async () => {
     statusAnswer = () => HttpResponse.json(apiError('USER_STATUS_CHANGED', { status: 'FROZEN' }), { status: 409 })
     const { user } = await renderPage(PATH)
@@ -116,6 +135,20 @@ describe('User detail', () => {
     await waitFor(() => expect(unlocks).toBe(1))
     expect(await screen.findByText('PIN lock cleared. Jamal Uddin can log in again.')).toBeInTheDocument()
     await waitFor(() => expect(detailCalls).toBe(2))
+  })
+
+  it('after Clear PIN lock, focus moves to the page heading (the button is gone)', async () => {
+    detail = userDetail({ lockedUntil: inAnHour(), failedPinAttempts: 3 })
+    server.use(
+      http.post(`/api/v1/admin/users/${JAMAL_ID}/unlock`, () => {
+        detail = userDetail({ lockedUntil: null, failedPinAttempts: 0 })
+        return HttpResponse.json({ success: true, data: { id: JAMAL_ID, unlocked: true } })
+      }),
+    )
+    const { user } = await renderPage(PATH)
+    await user.click(await screen.findByRole('button', { name: en.admin.users.unlock }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: en.admin.users.unlock })).not.toBeInTheDocument())
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
   })
 
   it.each([

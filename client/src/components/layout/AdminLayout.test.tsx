@@ -16,7 +16,7 @@ beforeEach(() => {
   useSession.getState().signIn({ user: testUser({ role: 'ADMIN', name: 'Demo Admin', phone: '01800000001' }), accessToken: 't' })
   server.use(
     http.get('/api/v1/admin/kyc', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null, pendingCount } })),
-    http.get('/api/v1/admin/users', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null } })),
+    http.post('/api/v1/admin/users/search', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null } })),
     http.get('/api/v1/admin/audit-logs', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null } })),
   )
 })

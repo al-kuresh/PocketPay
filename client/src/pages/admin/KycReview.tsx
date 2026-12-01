@@ -12,6 +12,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useToast } from '../../components/ui/toast-context'
 import { errorMessage } from '../../i18n/errors'
 import { dhakaToday, formatDate, formatDateTime, yearsOld } from '../../lib/dates'
+import { useFocusHeading } from '../../lib/focus'
 import { useLanguage } from '../../stores/language'
 import { BackLink, Field, Section } from './shared'
 
@@ -44,6 +45,7 @@ export function KycReview() {
   const [dialog, setDialog] = useState<'approve' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
   const decide = useMutation({ mutationFn: (body: KycDecision) => reviewKyc(id, body) })
+  const focusHeading = useFocusHeading()
 
   // A signed link that fails (most likely expired: 300 s) → refetch the detail once for new links. Only once per
   // visit, so a broken image can't loop. `failed` holds the srcs that failed; a new link renders a new <img>.
@@ -83,6 +85,7 @@ export function KycReview() {
       onSuccess: () => {
         toast.show(t(body.decision === 'APPROVE' ? 'admin.kyc.approved' : 'admin.kyc.rejected', { name }), 'success')
         close()
+        focusHeading() // Approve / Reject give way to the outcome
       },
       onError: (err) => {
         toast.show(errorMessage(t, err))

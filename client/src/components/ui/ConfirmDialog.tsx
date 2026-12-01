@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toLangDigits } from '../../lib/digits'
 import { useLanguage } from '../../stores/language'
@@ -78,6 +78,15 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({ title, message, confirmLabel, busy = false, reason, onReasonChange, quickReasons, onConfirm, onCancel }: ConfirmDialogProps) {
   const { t } = useTranslation()
   const needsReason = reason !== undefined
+  const confirm = useRef<HTMLButtonElement>(null)
+  const wasBusy = useRef(busy)
+  // Busy disables both buttons, and a browser drops focus from a disabled button to <body>, outside the trap: hold
+  // it on the dialog itself. Busy ending with the dialog still open means the request failed: back to Confirm.
+  useEffect(() => {
+    if (busy) confirm.current?.closest<HTMLElement>('[role="dialog"]')?.focus()
+    else if (wasBusy.current) confirm.current?.focus()
+    wasBusy.current = busy
+  }, [busy])
   return (
     <Dialog title={title} showTitle onClose={busy ? () => {} : onCancel} className="max-h-full w-full max-w-md gap-4 overflow-y-auto rounded-3xl p-6">
       {message && <p className="text-sm text-text">{message}</p>}
@@ -87,7 +96,7 @@ export function ConfirmDialog({ title, message, confirmLabel, busy = false, reas
         <Button variant="secondary" disabled={busy} onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button loading={busy} disabled={needsReason && !isValidReason(reason)} onClick={onConfirm}>
+        <Button ref={confirm} loading={busy} disabled={needsReason && !isValidReason(reason)} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>

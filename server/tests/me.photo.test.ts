@@ -209,6 +209,29 @@ describe('PUT /me/photo', () => {
     expect(storage.objects.size).toBe(objects);
   });
 
+  it('a freeze that commits between the early check and the transaction → 403, the new upload removed', async () => {
+    const put = storage.put.bind(storage);
+    let newKey = '';
+    // The freeze lands after the early status check and the upload, before the photo transaction.
+    storage.put = async (obj) => {
+      newKey = obj.key;
+      await put(obj);
+      await prisma.user.update({ where: { id: userId }, data: { status: 'FROZEN' } });
+    };
+    const objects = storage.objects.size;
+
+    const res = await putPhoto(await testJpeg());
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('ACCOUNT_FROZEN');
+    expect(newKey).not.toBe('');
+    expect(storage.objects.has(newKey)).toBe(false);
+    expect(storage.objects.size).toBe(objects);
+    expect(await profileKey()).toBe(oldKey);
+    expect(storage.objects.has(oldKey)).toBe(true);
+    expect(await prisma.userDocument.count({ where: { userId, kind: 'PROFILE' } })).toBe(1);
+  });
+
   it('no file → 400 MISSING_FILE', async () => {
     const res = await putPhoto(null);
 

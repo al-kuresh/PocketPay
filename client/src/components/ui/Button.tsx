@@ -1,5 +1,5 @@
 import { LoaderCircle } from 'lucide-react'
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 
 type Variant = 'primary' | 'secondary' | 'ghost'
 
@@ -21,6 +21,7 @@ const VARIANTS: Record<Variant, { base: string; on: string; off: string }> = {
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>
   variant?: Variant
   /** Shows a spinner and blocks clicks (a double tap can't submit twice). */
   loading?: boolean

@@ -68,3 +68,6 @@ export const adminLimiter = createLimiter({ windowMs: MINUTE, limit: 120, keyGen
 
 /** GET /wallets/lookup: 30 per minute per user, to slow down phone-number enumeration. */
 export const lookupLimiter = createLimiter({ windowMs: MINUTE, limit: 30, keyGenerator: byUser });
+
+/** GET /files/private/* (no login, by design): 300 per minute per IP, its own budget. A page of KYC images is ~3. */
+export const filesLimiter = createLimiter({ windowMs: MINUTE, limit: 300 });
