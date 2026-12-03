@@ -210,7 +210,11 @@
         "KYC_REJECTED": "কাগজপত্র অনুমোদিত হয়নি",
         "USER_FROZEN": "অ্যাকাউন্ট স্থগিত",
         "USER_UNFROZEN": "স্থগিতাদেশ তোলা হয়েছে",
-        "USER_UNLOCKED": "পিন লক খোলা হয়েছে"
+        "USER_UNLOCKED": "পিন লক খোলা হয়েছে",
+        "FEE_RULE_UPDATED": "ফি বদলানো হয়েছে",
+        "LIMIT_RULE_UPDATED": "সীমা বদলানো হয়েছে",
+        "SETTING_UPDATED": "সেটিং বদলানো হয়েছে",
+        "FLOAT_TOPPED_UP": "এজেন্টের ফ্লোট টপ-আপ হয়েছে"
       }
     }
   },
@@ -305,6 +309,7 @@
     "RECEIVER_BALANCE_LIMIT": "প্রাপকের ব্যালেন্স সর্বোচ্চ সীমা পার হয়ে যাবে।",
     "INSUFFICIENT_BALANCE": "টাকা ও চার্জের জন্য পর্যাপ্ত ব্যালেন্স নেই।",
     "IDEMPOTENCY_KEY_REUSED": "এই অনুরোধটি অন্য একটি লেনদেনে ব্যবহার হয়েছে। নতুন করে শুরু করুন।",
+    "FEE_CHANGED": "ফি বদলে গেছে। নতুন মোট দেখে নিয়ে আবার পিন দিন।",
     "TRANSACTION_NOT_FOUND": "লেনদেনটি পাওয়া যায়নি।",
     "WALLET_NOT_FOUND": "ওয়ালেট পাওয়া যায়নি।",
     "LINK_EXPIRED_OR_INVALID": "লিংকের মেয়াদ শেষ। পেজটি আবার লোড করুন।",
@@ -315,6 +320,8 @@
     "USER_NOT_FOUND": "ব্যবহারকারী পাওয়া যায়নি।",
     "CANNOT_MODIFY_ADMIN": "অ্যাডমিন অ্যাকাউন্ট এখানে বদলানো যায় না।",
     "KYC_RESUBMIT_NOT_ALLOWED": "কাগজপত্র অনুমোদিত না হলেই কেবল আবার পাঠানো যায়।",
+    "RULE_CHANGED": "এর মধ্যে অন্য কেউ এটি বদলেছেন। এখনকার মান দেখতে আবার লোড করুন।",
+    "NOT_AN_AGENT": "ফ্লোট শুধু এজেন্ট অ্যাকাউন্টে দেওয়া যায়।",
     "INVALID_JSON": "কিছু একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।",
     "PAYLOAD_TOO_LARGE": "পাঠানোর জন্য এটি অনেক বড়।",
     "NOT_FOUND": "পাওয়া যায়নি।",
@@ -329,7 +336,8 @@
     "LIMIT_EXCEEDED_DAY_AMOUNT": "এতে আপনার দৈনিক সীমা {{limit, taka}} পার হয়ে যাবে। আজ ব্যবহার হয়েছে {{used, taka}}।",
     "LIMIT_EXCEEDED_MONTH_AMOUNT": "এতে আপনার মাসিক সীমা {{limit, taka}} পার হয়ে যাবে। এ মাসে ব্যবহার হয়েছে {{used, taka}}।",
     "LIMIT_EXCEEDED_DAY_COUNT": "আজকের {{limit, number}}টি লেনদেনের সীমা শেষ হয়ে গেছে।",
-    "LIMIT_EXCEEDED_MONTH_COUNT": "এ মাসের {{limit, number}}টি লেনদেনের সীমা শেষ হয়ে গেছে।"
+    "LIMIT_EXCEEDED_MONTH_COUNT": "এ মাসের {{limit, number}}টি লেনদেনের সীমা শেষ হয়ে গেছে।",
+    "FEE_CHANGED_new": "ফি বদলে {{fee, taka}} হয়েছে। নতুন মোট {{total, taka}}। দেখে নিয়ে আবার পিন দিন।"
   },
   "home": {
     "balance": "ব্যালেন্স",

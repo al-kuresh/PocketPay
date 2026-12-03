@@ -416,12 +416,18 @@ different amount, type or receiver → `409 IDEMPOTENCY_KEY_REUSED`.
 | `amount` | poisha as a digit string, > 0 |
 | `pin` | the user's 5-digit PIN (Bangla digits accepted) |
 | `note` | optional, trimmed, 1–50 characters |
+| `expectedFee` | **required**: the fee shown on Confirm (the preview's `fee`), poisha digits, may be `"0"` |
+
+Fees and limits can change at any time (an admin edits them), so the client sends the fee the
+user saw. If the fee for this request is different now → `409 FEE_CHANGED` with the new
+`{ fee, total }`: nothing is charged. Show the new numbers and send again with the new
+`expectedFee` and the **same** `Idempotency-Key`.
 
 ```bash
 curl -s -X POST $API/transactions/send-money \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: 3f8b6c2e-1d4a-4b7e-9c3f-2a1b0c9d8e7f" \
-  -d '{"receiverPhone":"01800000003","amount":"50000","pin":"48213","note":"rent"}'
+  -d '{"receiverPhone":"01800000003","amount":"50000","pin":"48213","note":"rent","expectedFee":"500"}'
 ```
 
 **201** a new transaction · **200** the same key again (`"replayed": true`, same receipt)
@@ -464,9 +470,14 @@ the phone or the amount never costs a PIN attempt:
 6. under the wallet locks, in this order → `422 INSUFFICIENT_BALANCE` (the sender's own balance,
    first: a sender who can't pay learns nothing about the receiver), `403 ACCOUNT_NOT_ACTIVE` /
    `422 RECEIVER_NOT_ACTIVE` (a freeze since step 2), `422 LIMIT_EXCEEDED` (the caller's own
-   limit) or `422 RECEIVER_LIMIT_EXCEEDED` (a Cash In customer's limit), `422 RECEIVER_BALANCE_LIMIT`
+   limit) or `422 RECEIVER_LIMIT_EXCEEDED` (a Cash In customer's limit), `422 RECEIVER_BALANCE_LIMIT`.
+   Before all of these: the fee ≠ `expectedFee` → `409 FEE_CHANGED`. It comes after a correct
+   PIN, so it never counts as a wrong PIN.
 
-A replay runs steps 1–5 again, then returns the original transaction (step 6 is skipped). So a
+The fee is computed from the rules as read at step 4: a rules edit that commits after that
+doesn't change this request. A replay runs steps 1–5 again, then returns the original
+transaction (step 6, the fee check included, is skipped): a replay after a fee change returns
+the original receipt. So a
 replay after the receiver was frozen gets `422 RECEIVER_NOT_ACTIVE` rather than the receipt.
 
 ### `POST /transactions/preview`
@@ -962,6 +973,96 @@ curl -s "$API/admin/audit-logs?action=USER_FROZEN&from=2026-11-26&to=2026-11-26"
 `actor`, `targetType`, `targetId` and `ip` can be `null` (a row no signed-in user wrote; the admin
 panel shows "System"). `metadata` is a JSON object whose keys depend on the action.
 
+### `GET /admin/rules`
+
+The fee and limit rules of the 4 money flows (not `FLOAT_TOPUP`), the customer balance cap and
+the most one float top-up may issue.
+Money is poisha as a string; basis points (`185` = 1.85%) and counts are numbers; `null` = no limit.
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "fees": [
+      { "type": "SEND_MONEY", "flatFee": "500", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "10000" },
+      { "type": "CASH_IN", "flatFee": "0", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "0" },
+      { "type": "CASH_OUT", "flatFee": "0", "percentBp": 185, "agentCommissionBp": 40, "minAmountForFee": "0" },
+      { "type": "PAYMENT", "flatFee": "0", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "0" }
+    ],
+    "limits": [
+      { "type": "SEND_MONEY", "minAmount": "1000", "maxPerTxn": "5000000", "maxCountDay": 100, "maxCountMonth": 250, "maxAmountDay": "5000000", "maxAmountMonth": "30000000" },
+      { "type": "PAYMENT", "minAmount": "100", "maxPerTxn": null, "maxCountDay": null, "maxCountMonth": null, "maxAmountDay": null, "maxAmountMonth": null }
+    ],
+    "settings": { "customerMaxBalance": "50000000", "floatTopupMax": "100000000" }
+  }
+}
+```
+
+(`limits` has all 4 flows; two are shown.) The fee is charged only when the amount is **above**
+`minAmountForFee`.
+
+### `PUT /admin/rules/fees/:type` · `PUT /admin/rules/limits/:type` · `PUT /admin/rules/settings/customer-max-balance` · `PUT /admin/rules/settings/float-topup-max`
+
+`:type` is `SEND_MONEY`, `CASH_IN`, `CASH_OUT` or `PAYMENT`. The body carries the row as it was
+loaded, the new row and a reason:
+
+```json
+{
+  "before": { "flatFee": "500", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "10000" },
+  "after": { "flatFee": "800", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "10000" },
+  "reason": "Eid promotion, approved by ops."
+}
+```
+
+`before`/`after` have the fields of the GET rows (a `type` in them is ignored: the path names the
+row); for the cap, `{ "customerMaxBalance": "50000000" }`; for the top-up max,
+`{ "floatTopupMax": "100000000" }`. `reason` is 5–200 characters.
+
+**200** `{ "changed": true, "current": <the row now> }`. An `after` equal to the current row →
+`changed: false`: nothing written, nothing audited. A change writes an audit row
+`FEE_RULE_UPDATED` / `LIMIT_RULE_UPDATED` / `SETTING_UPDATED` with `{ type, before, after, reason }`.
+
+The edit runs in one transaction under a row lock: if the row is no longer `before` (another admin
+changed it) → **`409 RULE_CHANGED`** with `{ current }`; nothing is overwritten. Two admins saving
+the same row at once: one gets `200`, the other `409`.
+
+A change applies to the next money request that reads the rules. A request already past its amount
+check keeps the fee and limits it read; the balance cap is read under the wallet locks, so a cap
+change applies to any request that hasn't taken them yet.
+
+| Error | When |
+|---|---|
+| `400 VALIDATION_ERROR` | `[{ path, message }]` with `path` such as `after.percentBp`: money not a poisha digit string (≥ 0); `percentBp` or `agentCommissionBp` not an integer 0–10000; a commission on a flow other than `CASH_OUT`, or above `percentBp`; `flatFee` and `percentBp` both set; for limits, where both are set, `minAmount ≤ maxPerTxn ≤ maxAmountDay ≤ maxAmountMonth` and `maxCountDay ≤ maxCountMonth` (counts are integers ≥ 0); a setting that isn't > 0; an unknown or `FLOAT_TOPUP` type; a bad reason |
+| `409 RULE_CHANGED` | the row isn't `before` any more; `details.current` is the row now |
+
+### `POST /admin/agents/:id/float`
+
+Tops up an agent's float: SYSTEM_FLOAT −amount, the agent +amount. The one place an admin issues
+e-money, so it is confirmed with the **admin's own PIN** and needs an `Idempotency-Key` header (a
+UUID), as a money POST.
+
+| Field | Rule |
+|---|---|
+| `amount` | poisha as a digit string, from `100` (৳1) to `floatTopupMax` (seed ৳10,00,000) |
+| `pin` | the admin's own PIN (5 digits). The lockout is shared with login: 3 wrong → `423 ACCOUNT_LOCKED` |
+| `note` | optional, 1–50 characters |
+
+Checks, in this order: the body, the key and the id → the agent (`404 USER_NOT_FOUND`,
+`422 NOT_AN_AGENT`, `409 USER_STATUS_CHANGED` if not `ACTIVE`) → the amount
+(`422 AMOUNT_BELOW_MINIMUM` `{ min }` / `AMOUNT_ABOVE_MAXIMUM` `{ max }`) → the PIN
+(`403 INVALID_PIN` `{ attemptsLeft }`). So a wrong agent or amount never costs a PIN attempt. The
+agent's status is checked again under the wallet lock: a freeze meanwhile → `409 USER_STATUS_CHANGED`,
+nothing issued.
+
+**201** `{ "receipt": <receipt>, "replayed": false }`, or **200** with `"replayed": true` for the same
+key again (the original receipt). The same key with a different amount or agent →
+`409 IDEMPOTENCY_KEY_REUSED`. The receipt is from `PocketPay` (`role: SYSTEM`) to the agent, and
+`mine` is the agent's entry (`amount` gained, `balanceAfter`). `initiatedBy` on the transaction is
+the admin. A new top-up (not a replay) writes an audit row `FLOAT_TOPPED_UP` with
+`{ agentId, trxId, amount }`.
+
 ---
 
 ## Error codes
@@ -1013,6 +1114,7 @@ also appear here mean the same: `ACCOUNT_LOCKED` (423, shared lockout with login
 | `RECEIVER_LIMIT_EXCEEDED` | 422 | none: the customer's totals aren't the caller's business | no: the receiving customer's own Cash In limit (day or month) is used up |
 | `RECEIVER_BALANCE_LIMIT` | 422 | | no: the receiving customer would go over ৳5,00,000 |
 | `INSUFFICIENT_BALANCE` | 422 | | no: the wallet doesn't have enough money (amount + fee) |
+| `FEE_CHANGED` | 409 | `{ fee, total }` (poisha strings: the fee now and what would leave the wallet) | yes, after showing the new numbers: the same key with the new `expectedFee` |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | | no: the key was already used for a different transaction (type, amount or receiver). Use a new key for a new transaction |
 | `TRANSACTION_NOT_FOUND` | 404 | | no |
 | `WALLET_NOT_FOUND` | 404 | | no (an internal ledger check; not expected from these endpoints) |
@@ -1030,6 +1132,11 @@ Admin, file and KYC codes (`/admin/*`, `/files/private/*` and `/kyc/*`). `FORBID
 | `USER_NOT_FOUND` | 404 | | no |
 | `CANNOT_MODIFY_ADMIN` | 422 | | no: admins can't act on admin accounts, their own included |
 | `KYC_RESUBMIT_NOT_ALLOWED` | 409 | | no: `POST /kyc/resubmit` is only for a `REJECTED` user |
+| `RULE_CHANGED` | 409 | `{ current }` (the row now) | after reloading: send the edit again with the new `before` |
+| `NOT_AN_AGENT` | 422 | | no: float goes only to an agent account |
+
+A float top-up can also return the money codes `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`,
+`INVALID_PIN`, `ACCOUNT_LOCKED`, `AMOUNT_BELOW_MINIMUM` and `AMOUNT_ABOVE_MAXIMUM`.
 
 Every `/admin/*` response, errors included, is sent with `Cache-Control: no-store`.
 
@@ -1050,4 +1157,4 @@ Planned in [design.md §9](design.md#9-api-v1), not implemented yet:
 
 | Group | Endpoints | Phase |
 |---|---|---|
-| Admin | `/admin/stats`, `/admin/transactions`, `/admin/agents/:id/float`, `/admin/fees`, `/admin/limits`, `/admin/reconcile` | 7b |
+| Admin | `/admin/stats`, `/admin/transactions`, `/admin/reconcile` | 7b |

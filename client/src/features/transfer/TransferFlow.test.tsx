@@ -174,7 +174,7 @@ describe('TransferFlow: Send Money', () => {
     expect(await screen.findByText('PP7K2M9QXA')).toBeInTheDocument()
     expect(posts).toHaveLength(1)
     expect(posts[0].path).toBe('send-money')
-    expect(posts[0].body).toEqual({ receiverPhone: '01800000003', amount: '50000', pin: '48213' })
+    expect(posts[0].body).toEqual({ receiverPhone: '01800000003', amount: '50000', pin: '48213', expectedFee: '500' })
     expect(posts[0].key).toMatch(UUID)
 
     // the receipt: my signed amount (money out), and the balance from mine.balanceAfter (/me says 0)
@@ -423,6 +423,63 @@ describe('TransferFlow: Send Money', () => {
 
     expect(await screen.findByText(/locked until 25 Nov 2026, 12:30 pm/)).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
+  })
+  it('the POST body carries expectedFee: the fee Confirm showed', async () => {
+    const { user } = await renderPage('/send-money')
+    await enterDetails(user)
+    await atConfirm()
+    await submitPin(user)
+
+    expect(await screen.findByText('PP7K2M9QXA')).toBeInTheDocument()
+    expect(posts[0].body.expectedFee).toBe('500')
+  })
+
+  /** The fee went up from ৳5 to ৳10 between the preview and the POST. */
+  const feeChanged = () => [409, apiError('FEE_CHANGED', { fee: '1000', total: '51000' })] as [number, unknown]
+
+  it('FEE_CHANGED → still on Confirm with the new fee and total, PIN cleared; the next hold sends the SAME key and the new fee', async () => {
+    answers = [feeChanged()]
+    const { user } = await renderPage('/send-money')
+    await enterDetails(user)
+    await atConfirm()
+    await submitPin(user)
+
+    expect(
+      await screen.findByText('The fee has changed to ৳10.00. The new total is ৳510.00. Check it, then enter your PIN again.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(en.transfer.total)).toBeInTheDocument()
+    expect(pinField()).toHaveValue('')
+    // the card shows the new numbers, and the hold button the new total
+    expect(screen.getByText('৳10.00')).toBeInTheDocument()
+    expect(screen.queryByText('৳5.00')).not.toBeInTheDocument()
+    expect(screen.getByText('৳510.00')).toBeInTheDocument()
+
+    await submitPin(user, sendHoldLabel('৳510.00'))
+    expect(await screen.findByText('PP7K2M9QXA')).toBeInTheDocument()
+    expect(posts).toHaveLength(2)
+    expect(posts[1].key).toBe(posts[0].key)
+    expect(posts[0].body.expectedFee).toBe('500')
+    expect(posts[1].body.expectedFee).toBe('1000')
+  })
+
+  it('FEE_CHANGED in Bangla: the message with Bangla digits', async () => {
+    act(() => useLanguage.getState().setLang('bn'))
+    try {
+      answers = [feeChanged()]
+      const { user } = await renderPage('/send-money')
+      await user.type(screen.getByLabelText(bn.flows.SEND_MONEY.receiver), '01800000003')
+      await screen.findByText('Karim H***')
+      await user.type(screen.getByLabelText(bn.transfer.amount), '500')
+      await user.click(screen.getByRole('button', { name: bn.transfer.next }))
+      await screen.findByText(bn.transfer.total)
+      await user.type(screen.getByLabelText(bn.transfer.pin), '48213')
+      await hold(user, holdLabel('SEND_MONEY', '৳৫০৫.০০', bn))
+      expect(
+        await screen.findByText('ফি বদলে ৳১০.০০ হয়েছে। নতুন মোট ৳৫১০.০০। দেখে নিয়ে আবার পিন দিন।'),
+      ).toBeInTheDocument()
+    } finally {
+      act(() => useLanguage.getState().setLang('en'))
+    }
   })
 })
 

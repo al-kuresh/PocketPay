@@ -210,7 +210,11 @@
         "KYC_REJECTED": "Documents not approved",
         "USER_FROZEN": "Account frozen",
         "USER_UNFROZEN": "Account unfrozen",
-        "USER_UNLOCKED": "PIN lock cleared"
+        "USER_UNLOCKED": "PIN lock cleared",
+        "FEE_RULE_UPDATED": "Fee changed",
+        "LIMIT_RULE_UPDATED": "Limit changed",
+        "SETTING_UPDATED": "Setting changed",
+        "FLOAT_TOPPED_UP": "Agent float topped up"
       }
     }
   },
@@ -305,6 +309,7 @@
     "RECEIVER_BALANCE_LIMIT": "The receiver's balance would go over its limit.",
     "INSUFFICIENT_BALANCE": "Not enough balance for the amount and the fee.",
     "IDEMPOTENCY_KEY_REUSED": "This request was already used for another transaction. Start a new one.",
+    "FEE_CHANGED": "The fee has changed. Check the new total, then enter your PIN again.",
     "TRANSACTION_NOT_FOUND": "Transaction not found.",
     "WALLET_NOT_FOUND": "Wallet not found.",
     "LINK_EXPIRED_OR_INVALID": "This link has expired. Reload the page.",
@@ -315,6 +320,8 @@
     "USER_NOT_FOUND": "User not found.",
     "CANNOT_MODIFY_ADMIN": "Admin accounts can't be changed here.",
     "KYC_RESUBMIT_NOT_ALLOWED": "You can send documents again only after they were not approved.",
+    "RULE_CHANGED": "Someone else changed this meanwhile. Reload to see the current values.",
+    "NOT_AN_AGENT": "Float can only go to an agent account.",
     "INVALID_JSON": "Something went wrong. Please try again.",
     "PAYLOAD_TOO_LARGE": "This is too large to send.",
     "NOT_FOUND": "Not found.",
@@ -329,7 +336,8 @@
     "LIMIT_EXCEEDED_DAY_AMOUNT": "This would go over your daily limit of {{limit, taka}}. Used today: {{used, taka}}.",
     "LIMIT_EXCEEDED_MONTH_AMOUNT": "This would go over your monthly limit of {{limit, taka}}. Used this month: {{used, taka}}.",
     "LIMIT_EXCEEDED_DAY_COUNT": "You've reached today's limit of {{limit, number}} transactions.",
-    "LIMIT_EXCEEDED_MONTH_COUNT": "You've reached this month's limit of {{limit, number}} transactions."
+    "LIMIT_EXCEEDED_MONTH_COUNT": "You've reached this month's limit of {{limit, number}} transactions.",
+    "FEE_CHANGED_new": "The fee has changed to {{fee, taka}}. The new total is {{total, taka}}. Check it, then enter your PIN again."
   },
   "home": {
     "balance": "Balance",

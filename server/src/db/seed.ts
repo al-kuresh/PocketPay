@@ -89,7 +89,11 @@ const LIMIT_RULES: Prisma.LimitRuleCreateInput[] = [
   { type: 'PAYMENT', minAmount: taka(1) },
 ];
 
-const SETTINGS = [{ key: 'CUSTOMER_MAX_BALANCE', value: taka(500_000).toString() }];
+const SETTINGS = [
+  { key: 'CUSTOMER_MAX_BALANCE', value: taka(500_000).toString() },
+  // The most one float top-up may issue (admin, Phase 7b).
+  { key: 'FLOAT_TOPUP_MAX', value: taka(1_000_000).toString() },
+];
 
 /** System wallets, fee and limit rules, settings. Needed by every environment, demo or not. */
 export async function seedSystem(): Promise<{ fees: Wallet; float: Wallet }> {

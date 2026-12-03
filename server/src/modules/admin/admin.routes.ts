@@ -2,20 +2,30 @@ import { type Request, type RequestHandler, Router } from 'express';
 import type { StorageProvider } from '../../lib/storage';
 import { requireAuth, requireRole } from '../../middlewares/auth';
 import { adminLimiter } from '../../middlewares/rateLimit';
+import { requireIdempotencyKey } from '../../middlewares/idempotency';
 import { validateBody, validateParams, validateQuery } from '../../middlewares/validate';
 import {
   type AuditListQuery,
   type KycListQuery,
   auditListQuery,
+  capEdit,
+  feeRuleEdit,
+  floatMaxEdit,
+  floatTopupBody,
   idParams,
   kycListQuery,
   kycReviewBody,
+  limitRuleEdit,
+  type RuleType,
+  ruleTypeParams,
   userStatusBody,
   usersSearchBody,
 } from './admin.schemas';
 import type { Actor } from './admin.shared';
 import { listAudit } from './audit.service';
+import { topUpFloat } from './float.service';
 import { getKyc, listKyc, reviewKyc } from './kyc.service';
+import { getRules, updateFeeRule, updateLimitRule, updateSetting } from './rules.service';
 import { changeUserStatus, getUser, listUsers, unlockUser } from './users.service';
 
 const noStore: RequestHandler = (_req, res, next) => {
@@ -24,6 +34,7 @@ const noStore: RequestHandler = (_req, res, next) => {
 };
 
 const actor = (req: Request): Actor => ({ id: req.user!.id, ip: req.ip });
+const typeOf = (res: { locals: Record<string, unknown> }) => (res.locals.params as { type: RuleType }).type;
 const idOf = (res: { locals: Record<string, unknown> }) => (res.locals.params as { id: string }).id;
 
 /**
@@ -67,6 +78,41 @@ export function createAdminRouter(deps: { storage: StorageProvider }): Router {
   router.get('/audit-logs', validateQuery(auditListQuery), async (_req, res) => {
     res.json({ success: true, data: await listAudit(res.locals.query as AuditListQuery) });
   });
+
+  router.get('/rules', async (_req, res) => {
+    res.json({ success: true, data: await getRules() });
+  });
+
+  // Each edit sends the row as it was loaded (`before`): a different row now → 409 RULE_CHANGED.
+  router.put('/rules/fees/:type', validateParams(ruleTypeParams), validateBody(feeRuleEdit), async (req, res) => {
+    res.json({ success: true, data: await updateFeeRule(typeOf(res), req.body, actor(req)) });
+  });
+
+  router.put('/rules/limits/:type', validateParams(ruleTypeParams), validateBody(limitRuleEdit), async (req, res) => {
+    res.json({ success: true, data: await updateLimitRule(typeOf(res), req.body, actor(req)) });
+  });
+
+  router.put('/rules/settings/customer-max-balance', validateBody(capEdit), async (req, res) => {
+    res.json({ success: true, data: await updateSetting('customerMaxBalance', req.body, actor(req)) });
+  });
+
+  router.put('/rules/settings/float-topup-max', validateBody(floatMaxEdit), async (req, res) => {
+    res.json({ success: true, data: await updateSetting('floatTopupMax', req.body, actor(req)) });
+  });
+
+  // The admin's own PIN, as on a money POST: 201 for a new top-up, 200 for a replay.
+  router.post(
+    '/agents/:id/float',
+    validateParams(idParams),
+    requireIdempotencyKey,
+    validateBody(floatTopupBody),
+    async (req, res) => {
+      const { amount, pin, note } = req.body;
+      const idempotencyKey = res.locals.idempotencyKey as string;
+      const result = await topUpFloat(idOf(res), { amount, pin, note, idempotencyKey }, actor(req));
+      res.status(result.replayed ? 200 : 201).json({ success: true, data: result });
+    },
+  );
 
   return router;
 }

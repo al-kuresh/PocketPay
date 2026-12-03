@@ -231,7 +231,7 @@ describe('PATCH /admin/users/:id/status', () => {
       .post('/api/v1/transactions/send-money')
       .set(as(accessToken))
       .set('Idempotency-Key', randomUUID())
-      .send({ receiverPhone: '01710009999', amount: '10000', pin: PIN });
+      .send({ receiverPhone: '01710009999', amount: '10000', pin: PIN, expectedFee: '0' });
     expect(money.status).toBe(403);
     expect(money.body.error).toMatchObject({ code: 'ACCOUNT_NOT_ACTIVE', details: { status: 'FROZEN' } });
 

@@ -18,6 +18,8 @@ export interface TransferBody {
   amount: string
   pin: string
   note?: string
+  /** The fee shown on Confirm (the preview's). A different fee now → 409 FEE_CHANGED with `{ fee, total }`. */
+  expectedFee: string
 }
 
 /**

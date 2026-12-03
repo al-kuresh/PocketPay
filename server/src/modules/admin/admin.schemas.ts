@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { KycStatus, Role, UserStatus } from '../../generated/prisma/enums';
 import { toAsciiDigits } from '../../utils/digits';
-import { historyQuery } from '../transactions/transactions.schemas';
+import { historyQuery, transferBody } from '../transactions/transactions.schemas';
 
 export const idParams = z.object({ id: z.uuid() });
 
@@ -51,3 +51,55 @@ export const kycReviewBody = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('REJECT'), reason: reasonSchema }),
 ]);
 export type KycReviewBody = z.infer<typeof kycReviewBody>;
+
+// Rules (GET /admin/rules, PUT /admin/rules/*). Rows as the API shows them: money as poisha digit
+// strings (normalised, so "0500" is "500"), basis points and counts as numbers, null = no limit.
+const POISHA_MESSAGE = 'Must be poisha as a digit string, e.g. "500" for ৳5';
+const poisha = z
+  .string({ error: POISHA_MESSAGE })
+  .regex(/^\d{1,15}$/, POISHA_MESSAGE)
+  .transform((s) => BigInt(s).toString());
+const bp = z.number().int().min(0).max(10_000);
+const count = z.number().int().min(0).max(2_147_483_647).nullable(); // Postgres INT
+
+export const feeRuleRow = z.object({
+  flatFee: poisha,
+  percentBp: bp,
+  agentCommissionBp: bp,
+  minAmountForFee: poisha,
+});
+export type FeeRuleRow = z.infer<typeof feeRuleRow>;
+
+export const limitRuleRow = z.object({
+  minAmount: poisha,
+  maxPerTxn: poisha.nullable(),
+  maxCountDay: count,
+  maxCountMonth: count,
+  maxAmountDay: poisha.nullable(),
+  maxAmountMonth: poisha.nullable(),
+});
+export type LimitRuleRow = z.infer<typeof limitRuleRow>;
+
+// The poisha settings: the customer balance cap and the most one float top-up may issue.
+export const capRow = z.object({ customerMaxBalance: poisha });
+export const floatMaxRow = z.object({ floatTopupMax: poisha });
+
+/** `before`: the row as the admin loaded it; `after`: what it should become. A `type` in them is ignored. */
+const ruleEdit = <T extends z.ZodType>(row: T) => z.object({ before: row, after: row, reason: reasonSchema });
+export const feeRuleEdit = ruleEdit(feeRuleRow);
+export const limitRuleEdit = ruleEdit(limitRuleRow);
+export const capEdit = ruleEdit(capRow);
+export const floatMaxEdit = ruleEdit(floatMaxRow);
+export interface RuleEdit<T> {
+  before: T;
+  after: T;
+  reason: string;
+}
+
+/** The flows an admin can edit. FLOAT_TOPUP is not one: it is admin-only and free. */
+export const RULE_TYPES = ['SEND_MONEY', 'CASH_IN', 'CASH_OUT', 'PAYMENT'] as const;
+export type RuleType = (typeof RULE_TYPES)[number];
+export const ruleTypeParams = z.object({ type: z.enum(RULE_TYPES) });
+
+/** POST /admin/agents/:id/float: as a money POST's body, with the admin's own PIN. */
+export const floatTopupBody = transferBody.pick({ amount: true, pin: true, note: true });

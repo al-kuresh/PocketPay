@@ -104,6 +104,13 @@ export function TransferFlow({ type }: { type: TxType }) {
     })
   }
 
+  // The server's new numbers on the same card. Receiver and amount are unchanged, so the key stays; the Enter
+  // screen's cached fee line is stale now.
+  function feeChanged(fee: string, total: string) {
+    setPreview((p) => p && { ...p, fee, total })
+    void queryClient.invalidateQueries({ queryKey: ['preview'] })
+  }
+
   function succeed(r: Receipt) {
     startTransition(() => {
       setReceipt(r)
@@ -133,6 +140,7 @@ export function TransferFlow({ type }: { type: TxType }) {
           onNoteChange={(note) => change({ note })}
           idempotencyKey={key.value}
           onSuccess={succeed}
+          onFeeChanged={feeChanged}
         />
       )}
     </AppShell>
@@ -270,13 +278,14 @@ interface ConfirmStepProps {
   onNoteChange(note: string): void
   idempotencyKey: string
   onSuccess(receipt: Receipt): void
+  onFeeChanged(fee: string, total: string): void
 }
 
 /**
  * One screen (TASTE.md): the receipt card (receiver, amount, fee, the note, a stitched tear line, the total as the
  * hero), the PIN, and hold to send. The POST carries the flow's Idempotency-Key; the PIN is cleared on every submit.
  */
-function ConfirmStep({ flow, preview, note, onNoteChange, idempotencyKey, onSuccess }: ConfirmStepProps) {
+function ConfirmStep({ flow, preview, note, onNoteChange, idempotencyKey, onSuccess, onFeeChanged }: ConfirmStepProps) {
   const { t } = useTranslation()
   const lang = useLanguage((s) => s.lang)
   const navigate = useNavigate()
@@ -295,7 +304,13 @@ function ConfirmStep({ flow, preview, note, onNoteChange, idempotencyKey, onSucc
       transfer(
         flow.path,
         // What the user saw on Confirm: the server's normalised phone and the previewed amount.
-        { receiverPhone: preview.receiver.phone ?? '', amount: preview.amount, pin: submitted.current, note: note.trim() || undefined },
+        {
+          receiverPhone: preview.receiver.phone ?? '',
+          amount: preview.amount,
+          pin: submitted.current,
+          note: note.trim() || undefined,
+          expectedFee: preview.fee,
+        },
         idempotencyKey,
       ),
     onSettled: () => {
@@ -318,7 +333,10 @@ function ConfirmStep({ flow, preview, note, onNoteChange, idempotencyKey, onSucc
           void navigate('/', { replace: true })
           return
         }
-        // INVALID_PIN (attempts left), limits and balance, NETWORK_ERROR ("Try again", same key): stay here.
+        const fee = feeChangedTo(err)
+        if (fee) onFeeChanged(fee.fee, fee.total)
+        // INVALID_PIN (attempts left), limits and balance, FEE_CHANGED (new numbers, same key), NETWORK_ERROR
+        // ("Try again", same key): stay here.
         setFailure({ message, code })
         pinInput.current?.focus()
       },
@@ -446,6 +464,14 @@ function SentView({ receipt }: { receipt: Receipt }) {
       </section>
     </MobileShell>
   )
+}
+
+/** A FEE_CHANGED error's new `{ fee, total }` (poisha digit strings), or null. */
+function feeChangedTo(err: unknown) {
+  if (!(err instanceof ApiError) || err.code !== 'FEE_CHANGED') return null
+  const d = err.details as { fee?: unknown; total?: unknown } | undefined
+  const digits = (v: unknown): v is string => typeof v === 'string' && /^\d+$/.test(v)
+  return d && digits(d.fee) && digits(d.total) ? { fee: d.fee, total: d.total } : null
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

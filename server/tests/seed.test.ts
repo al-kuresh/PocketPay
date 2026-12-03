@@ -96,6 +96,7 @@ async function expectSeededState() {
   const settings = await prisma.systemSetting.findMany();
   expect(settings.map(({ key, value }) => ({ key, value }))).toEqual([
     { key: 'CUSTOMER_MAX_BALANCE', value: '50000000' },
+    { key: 'FLOAT_TOPUP_MAX', value: '100000000' },
   ]);
 
   expect(await balanceByPhone('01800000004')).toBe(8_500_000n); // agent ৳85,000

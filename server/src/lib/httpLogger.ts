@@ -17,9 +17,14 @@ export function httpLogger(logger: Logger) {
         remotePort: req.remotePort,
       }),
     },
-    // Tokens and session cookies must never reach the logs.
+    // Tokens, session cookies and money requests' keys must never reach the logs.
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["idempotency-key"]',
+        'res.headers["set-cookie"]',
+      ],
       censor: '[REDACTED]',
     },
   });

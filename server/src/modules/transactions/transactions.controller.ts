@@ -11,7 +11,7 @@ import { executeTransfer, previewTransfer } from './transfer.service';
 export const transfer =
   (type: FlowType): RequestHandler =>
   async (req, res) => {
-    const { receiverPhone, amount, pin, note } = req.body;
+    const { receiverPhone, amount, pin, note, expectedFee } = req.body;
     const result = await executeTransfer({
       type,
       initiatorId: req.user!.id,
@@ -19,6 +19,7 @@ export const transfer =
       amount,
       pin,
       note,
+      expectedFee,
       idempotencyKey: res.locals.idempotencyKey,
       meta: { ip: req.ip },
     });

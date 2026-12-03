@@ -6,9 +6,11 @@ import { env } from '../src/config/env';
 import { prisma } from '../src/lib/prisma';
 import { MemoryStorage } from '../src/lib/storage/memory';
 import { reconcileLedger } from '../src/modules/ledger/reconcile';
+import type { FlowType } from '../src/modules/transactions/flows';
 import { createActor, setLimit } from './helpers/actors';
 import { resetDb } from './helpers/db';
 import { seedSystem } from './helpers/seed';
+import { feeFor } from './helpers/fees';
 import { balanceOf, fund } from './helpers/wallets';
 
 const TRX_ID = /^PP[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
@@ -56,10 +58,20 @@ afterAll(() => prisma.$disconnect());
 
 const w = (a: Actor) => a.wallet!.id;
 
-/** A money POST. `key: null` sends no Idempotency-Key header; `as: null` sends no token. */
-const post = (
+const PATH_TYPE: Record<string, FlowType> = {
+  'send-money': 'SEND_MONEY',
+  'cash-out': 'CASH_OUT',
+  payment: 'PAYMENT',
+  'cash-in': 'CASH_IN',
+};
+
+/**
+ * A money POST. `key: null` sends no Idempotency-Key header; `as: null` sends no token.
+ * The body gets the `expectedFee` the current rules charge (what Confirm showed) unless it has one.
+ */
+const post = async (
   path: string,
-  body: object,
+  body: { amount?: string; [field: string]: unknown },
   o: { as?: Actor | null; key?: string | null } = {},
 ) => {
   const as = o.as === undefined ? rahim : o.as;
@@ -67,7 +79,8 @@ const post = (
   let r = request(app).post(`/api/v1/transactions/${path}`);
   if (as) r = r.set('Authorization', `Bearer ${as.token}`);
   if (key !== null) r = r.set('Idempotency-Key', key);
-  return r.send(body);
+  const expectedFee = String(await feeFor(PATH_TYPE[path]!, body.amount ?? ''));
+  return r.send({ expectedFee, ...body });
 };
 const body = (to: Actor, amount: string, extra: object = {}) => ({
   receiverPhone: to.user.phone,
