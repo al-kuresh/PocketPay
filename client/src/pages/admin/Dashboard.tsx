@@ -50,7 +50,8 @@ export function Dashboard() {
   const taka = (poisha: string) => formatTaka(poisha, { lang })
   const byType = TYPES.map((type) => ({ type, ...s.today.byType[type] }))
   const todayCount = byType.reduce((sum, r) => sum + r.count, 0)
-  const todayVolume = byType.reduce((sum, r) => sum + BigInt(r.amount), 0n).toString()
+  // Money users moved: a float top-up creates e-money, so it is only in the per-type table.
+  const todayVolume = byType.reduce((sum, r) => (r.type === 'FLOAT_TOPUP' ? sum : sum + BigInt(r.amount)), 0n).toString()
 
   return (
     <>

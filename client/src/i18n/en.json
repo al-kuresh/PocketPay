@@ -106,7 +106,9 @@
       "pending": "pending",
       "dashboard": "Dashboard",
       "transactions": "Transactions",
-      "reconcile": "Reconcile"
+      "reconcile": "Reconcile",
+      "float": "Float top-up",
+      "rules": "Fees & limits"
     },
     "fields": {
       "name": "Name",
@@ -260,6 +262,22 @@
         "TRANSACTIONS_BALANCED": "Every transaction sums to zero",
         "TOTALS_ZERO": "All money in the system sums to zero",
         "BALANCE_CHAIN": "Every entry follows from the one before"
+      },
+      "fields": {
+        "walletId": "Wallet",
+        "type": "Wallet type",
+        "cached": "Stored balance",
+        "ledger": "Ledger total",
+        "lastBalanceAfter": "Last entry's balance",
+        "seq": "Entry number",
+        "balanceAfter": "Balance after",
+        "expected": "Expected",
+        "transactionId": "Transaction ID",
+        "trxId": "TrxID",
+        "sum": "Sum of entries",
+        "entryCount": "Entries",
+        "ledgerTotal": "All ledger entries",
+        "cachedTotal": "All stored balances"
       }
     },
     "tx": {
@@ -293,6 +311,68 @@
       "balanceAfter": "Balance after",
       "entriesSum": "Sum of entries",
       "unbalanced": "The entries don't sum to zero. Run the ledger check."
+    },
+    "float": {
+      "intro": "Adds new e-money to an agent's wallet. It needs your PIN.",
+      "agent": "Agent",
+      "agentHint": "Name or phone number of an active agent",
+      "balance": "Current balance",
+      "amount": "Amount (৳)",
+      "max": "Up to {{max}} per top-up",
+      "note": "Note (optional)",
+      "submit": "Top up",
+      "confirmTitle": "Top up {{name}}?",
+      "confirmMessage": "{{amount}} of new e-money goes to {{name}}'s wallet.",
+      "confirm": "Top up {{amount}}",
+      "retry": "Try again",
+      "pin": "Your PIN",
+      "done": "Float topped up",
+      "newBalance": "New balance",
+      "another": "Another top-up"
+    },
+    "rules": {
+      "intro": "Changes apply to the next transaction. Every change is in the audit log with its reason.",
+      "fees": "Fees",
+      "limits": "Limits",
+      "feesOf": "{{flow}} fees",
+      "limitsOf": "{{flow}} limits",
+      "balances": "Balances and top-ups",
+      "capName": "the customer balance cap",
+      "floatMaxName": "the float top-up maximum",
+      "fields": {
+        "flatFee": "Flat fee (৳)",
+        "percentBp": "Fee (%)",
+        "agentCommissionBp": "Agent's share (%)",
+        "minAmountForFee": "No fee up to (৳)",
+        "minAmount": "Minimum per transaction (৳)",
+        "maxPerTxn": "Maximum per transaction (৳)",
+        "maxCountDay": "Transactions a day",
+        "maxCountMonth": "Transactions a month",
+        "maxAmountDay": "Amount a day (৳)",
+        "maxAmountMonth": "Amount a month (৳)",
+        "customerMaxBalance": "Customer balance cap (৳)",
+        "floatTopupMax": "Float top-up maximum (৳)"
+      },
+      "noLimit": "No limit",
+      "noLimitHint": "Empty = no limit",
+      "save": "Save",
+      "noChanges": "No changes to save.",
+      "confirmTitle": "Change {{name}}?",
+      "confirm": "Save changes",
+      "saved": "Saved.",
+      "youTyped": "You typed: {{value}}",
+      "errors": {
+        "required": "Enter a value.",
+        "money": "Enter taka, with at most 2 decimals.",
+        "percent": "Enter a percent from 0 to 100, with at most 2 decimals.",
+        "count": "Enter a whole number.",
+        "flatOrPercent": "Set a flat fee or a percent, not both.",
+        "commissionAboveFee": "The agent's share can't be more than the fee.",
+        "commissionOnlyCashOut": "Only Cash Out has an agent share.",
+        "notMoreThan": "Can't be more than “{{field}}”.",
+        "aboveZero": "Must be more than 0.",
+        "invalid": "Check this value."
+      }
     }
   },
   "register": {

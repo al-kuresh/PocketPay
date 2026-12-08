@@ -27,11 +27,20 @@ describe('Dashboard', () => {
   it('the number cards from the API; money in font-amount', async () => {
     await renderPage('/admin')
     expect(within(await card(en.admin.dashboard.todayCount)).getByText('7')).toBeInTheDocument()
-    expect(within(await card(en.admin.dashboard.todayVolume)).getByText('৳1,08,500.00')).toHaveClass('font-amount')
+    expect(within(await card(en.admin.dashboard.todayVolume)).getByText('৳8,500.00')).toHaveClass('font-amount') // without the ৳1,00,000 float top-up
     expect(within(await card(en.admin.dashboard.todayFees)).getByText('৳42.50')).toHaveClass('font-amount')
     expect(within(await card(en.admin.dashboard.allTimeFees)).getByText('৳1,234.50')).toHaveClass('font-amount')
     expect(within(await card(en.admin.dashboard.eMoneyIssued)).getByText('৳2,50,000.00')).toHaveClass('font-amount')
     expect(within(await card(en.admin.dashboard.agentFloat)).getByText('৳2,40,000.00')).toHaveClass('font-amount')
+  })
+
+  it('"Volume today" leaves out float top-ups (e-money created, not moved); the per-type table still lists them', async () => {
+    setScreen('desktop')
+    await renderPage('/admin')
+    expect(within(await card(en.admin.dashboard.todayVolume)).getByText('৳8,500.00')).toBeInTheDocument()
+    const today = screen.getByRole('table', { name: en.admin.dashboard.today.replace('{{date}}', '3 Dec 2026') })
+    const float = within(today).getByRole('row', { name: new RegExp(`^${en.flows.FLOAT_TOPUP.title}`) })
+    expect(within(float).getByText('৳1,00,000.00')).toBeInTheDocument()
   })
 
   it('the pending KYC card links to the queue', async () => {
@@ -64,7 +73,7 @@ describe('Dashboard', () => {
     useLanguage.getState().setLang('bn')
     await renderPage('/admin')
     expect(within(await card(bn.admin.dashboard.todayCount)).getByText('৭')).toBeInTheDocument()
-    expect(within(await card(bn.admin.dashboard.todayVolume)).getByText('৳১,০৮,৫০০.০০')).toBeInTheDocument()
+    expect(within(await card(bn.admin.dashboard.todayVolume)).getByText('৳৮,৫০০.০০')).toBeInTheDocument()
     expect(within(await card(bn.admin.dashboard.agentFloat)).getByText('৳২,৪০,০০০.০০')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: `${bn.admin.dashboard.pendingKyc} ২` })).toBeInTheDocument()
   })

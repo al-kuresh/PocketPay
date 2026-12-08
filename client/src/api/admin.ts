@@ -1,7 +1,7 @@
 // /admin/* (docs/api.md and the Phase 7a Task 3-5 report). Every response is Cache-Control: no-store on the server;
 // on the client these live only in React Query's memory, never in storage. The full NID is only in KycDetail.
 import { api } from './client'
-import type { Envelope, KycStatus, Role, TxType, UserStatus } from './types'
+import type { Envelope, KycStatus, Receipt, Role, TxType, UserStatus } from './types'
 
 export interface Page<T> {
   items: T[]
@@ -185,3 +185,51 @@ export async function searchTransactions(body: TxSearch) {
 }
 
 export const getTransaction = (trxId: string) => get<AdminTxDetail>(`/admin/transactions/${encodeURIComponent(trxId)}`)
+
+/** The flows whose fees and limits an admin edits (not FLOAT_TOPUP: admin-only and free). */
+export type RuleType = 'SEND_MONEY' | 'CASH_IN' | 'CASH_OUT' | 'PAYMENT'
+/** Money as poisha strings, rates in basis points; a commission only on CASH_OUT. */
+export interface FeeRule {
+  flatFee: string
+  percentBp: number
+  agentCommissionBp: number
+  minAmountForFee: string
+}
+/** null = no limit. */
+export interface LimitRule {
+  minAmount: string
+  maxPerTxn: string | null
+  maxCountDay: number | null
+  maxCountMonth: number | null
+  maxAmountDay: string | null
+  maxAmountMonth: string | null
+}
+/** GET /admin/rules. */
+export interface Rules {
+  fees: Array<FeeRule & { type: RuleType }>
+  limits: Array<LimitRule & { type: RuleType }>
+  settings: { customerMaxBalance: string; floatTopupMax: string }
+}
+
+export const getRules = () => get<Rules>('/admin/rules')
+
+/**
+ * PUT /admin/rules/<path> (fees/:type, limits/:type, settings/customer-max-balance, settings/float-topup-max).
+ * `before` is the row as loaded: anything else there now → 409 RULE_CHANGED `{ current }`; a bad `after` → 400 with
+ * `[{ path: 'after.<field>', message }]`.
+ */
+export async function putRule<T extends object>(path: string, body: { before: T; after: T; reason: string }) {
+  const { data } = await api.put<Envelope<{ changed: boolean; current: T }>>(`/admin/rules/${path}`, body)
+  return data.data
+}
+
+/**
+ * POST /admin/agents/:id/float: new e-money to an ACTIVE agent, authorised by the admin's own PIN (the shared
+ * lockout). The same `idempotencyKey` again never issues twice: the server answers the original receipt, `replayed`.
+ */
+export async function topUpFloat(agentId: string, body: { amount: string; pin: string; note?: string }, idempotencyKey: string) {
+  const { data } = await api.post<Envelope<{ receipt: Receipt; replayed: boolean }>>(`/admin/agents/${encodeURIComponent(agentId)}/float`, body, {
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+  return data.data
+}

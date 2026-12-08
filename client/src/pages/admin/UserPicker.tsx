@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchUsers, type AdminUser } from '../../api/admin'
+import type { Role, UserStatus } from '../../api/types'
 
 export type PickedUser = Pick<AdminUser, 'id' | 'name'>
 
@@ -12,13 +13,16 @@ interface UserPickerProps {
   hint: string
   value: PickedUser | null
   onChange(user: PickedUser | null): void
+  /** Only users with this role / status (sent to the search). */
+  role?: Role
+  status?: UserStatus
 }
 
 /**
  * A combobox over POST /admin/users/search (the term may be a phone, so it goes in the body). Arrows move through the
  * results (aria-activedescendant), Enter or a click picks, Esc closes. A picked user shows as a pill with Clear.
  */
-export function UserPicker({ label, hint, value, onChange }: UserPickerProps) {
+export function UserPicker({ label, hint, value, onChange, role, status }: UserPickerProps) {
   const { t } = useTranslation()
   const id = useId()
   const listId = `${id}-list`
@@ -41,7 +45,12 @@ export function UserPicker({ label, hint, value, onChange }: UserPickerProps) {
   }, [text])
 
   // gcTime 0: the term and the results may be phones.
-  const results = useQuery({ queryKey: ['admin', 'users', 'pick', q], queryFn: () => searchUsers({ q }), enabled: q !== '', gcTime: 0 })
+  const results = useQuery({
+    queryKey: ['admin', 'users', 'pick', q, role, status],
+    queryFn: () => searchUsers({ q, role, status }),
+    enabled: q !== '',
+    gcTime: 0,
+  })
   const items = q ? (results.data?.items ?? []) : []
   const shown = open && q !== '' && results.isSuccess
   const expanded = shown && items.length > 0

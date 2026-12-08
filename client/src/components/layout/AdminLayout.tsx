@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, FileCheck, LayoutDashboard, LogOut, Menu, Scale, ScrollText, Users, X } from 'lucide-react'
+import { ArrowLeftRight, BanknoteArrowUp, FileCheck, LayoutDashboard, LogOut, Menu, Scale, ScrollText, SlidersHorizontal, Users, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, Outlet, useMatches } from 'react-router'
@@ -12,12 +12,14 @@ import { useSession } from '../../stores/session'
 import { Dialog } from '../ui/Dialog'
 import { LanguageToggle } from '../ui/LanguageToggle'
 
-// The plan's order. Float top-up and Fees & limits go between Transactions and Reconcile once their pages exist.
+// The plan's order.
 const ITEMS = [
   { to: '/admin', key: 'admin.nav.dashboard', Icon: LayoutDashboard },
   { to: '/admin/kyc', key: 'admin.nav.kyc', Icon: FileCheck },
   { to: '/admin/users', key: 'admin.nav.users', Icon: Users },
   { to: '/admin/transactions', key: 'admin.nav.transactions', Icon: ArrowLeftRight },
+  { to: '/admin/float', key: 'admin.nav.float', Icon: BanknoteArrowUp },
+  { to: '/admin/rules', key: 'admin.nav.rules', Icon: SlidersHorizontal },
   { to: '/admin/reconcile', key: 'admin.nav.reconcile', Icon: Scale },
   { to: '/admin/audit', key: 'admin.nav.audit', Icon: ScrollText },
 ] as const

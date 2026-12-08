@@ -1,5 +1,6 @@
 // Fake admin API data for the admin page tests. Demo people only (the seed's Jamal Uddin and Nusrat Jahan).
-import type { AdminStats, AdminTx, AdminTxDetail, AdminUser, AdminUserDetail, AuditItem, KycDetail, KycListItem, ReconcileCheck, ReconcileReport } from '../api/admin'
+import type { AdminStats, AdminTx, AdminTxDetail, AdminUser, AdminUserDetail, AuditItem, KycDetail, KycListItem, ReconcileCheck, ReconcileReport, Rules } from '../api/admin'
+import type { Receipt } from '../api/types'
 import { testUser } from './server'
 
 export const JAMAL_ID = '2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e'
@@ -79,7 +80,7 @@ export const userDetail = (overrides: Partial<AdminUserDetail> = {}): AdminUserD
   ...overrides,
 })
 
-/** GET /admin/stats (fake numbers). Today's volume over all 5 types: 10850000 = ৳1,08,500.00; count 7. */
+/** GET /admin/stats (fake numbers). Today's volume (the 4 user flows, not the float top-up): 850000 = ৳8,500.00; count 7. */
 export const stats = (overrides: Partial<AdminStats> = {}): AdminStats => ({
   users: {
     CUSTOMER: { PENDING_KYC: 1, ACTIVE: 5, REJECTED: 1, FROZEN: 0 },
@@ -159,4 +160,35 @@ export const txDetail = (overrides: Partial<AdminTxDetail> = {}): AdminTxDetail 
     { walletId: 'w-fees', wallet: { system: 'FEES' }, amount: '500', balanceAfter: '123450' },
   ],
   ...overrides,
+})
+
+/** GET /admin/rules (fake numbers): Send Money ৳5 flat above ৳101; Cash Out 1.85% with a 1% agent share. */
+export const rules = (): Rules => ({
+  fees: [
+    { type: 'SEND_MONEY', flatFee: '500', percentBp: 0, agentCommissionBp: 0, minAmountForFee: '10100' },
+    { type: 'CASH_IN', flatFee: '0', percentBp: 0, agentCommissionBp: 0, minAmountForFee: '0' },
+    { type: 'CASH_OUT', flatFee: '0', percentBp: 185, agentCommissionBp: 100, minAmountForFee: '0' },
+    { type: 'PAYMENT', flatFee: '0', percentBp: 0, agentCommissionBp: 0, minAmountForFee: '0' },
+  ],
+  limits: [
+    { type: 'SEND_MONEY', minAmount: '1000', maxPerTxn: '2500000', maxCountDay: 50, maxCountMonth: null, maxAmountDay: '5000000', maxAmountMonth: '20000000' },
+    { type: 'CASH_IN', minAmount: '5000', maxPerTxn: '3000000', maxCountDay: null, maxCountMonth: null, maxAmountDay: null, maxAmountMonth: null },
+    { type: 'CASH_OUT', minAmount: '5000', maxPerTxn: '2500000', maxCountDay: 10, maxCountMonth: 100, maxAmountDay: '5000000', maxAmountMonth: '20000000' },
+    { type: 'PAYMENT', minAmount: '100', maxPerTxn: null, maxCountDay: null, maxCountMonth: null, maxAmountDay: null, maxAmountMonth: null },
+  ],
+  settings: { customerMaxBalance: '30000000', floatTopupMax: '100000000' },
+})
+
+/** POST /admin/agents/:id/float's receipt: ৳5,000 from PocketPay to Jamal Uddin, his new balance ৳7,500 (fake). */
+export const floatReceipt = (amount = '500000'): Receipt => ({
+  trxId: 'PP9F3T7WQB',
+  type: 'FLOAT_TOPUP',
+  status: 'COMPLETED',
+  amount,
+  fee: '0',
+  note: null,
+  createdAt: '2026-12-09T05:00:00.000Z',
+  from: { name: 'PocketPay', phone: null, role: 'SYSTEM' },
+  to: { name: 'Jamal Uddin', phone: '01800000006', role: 'AGENT' },
+  mine: { amount, balanceAfter: '750000' },
 })

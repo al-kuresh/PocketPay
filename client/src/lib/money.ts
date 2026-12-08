@@ -23,10 +23,23 @@ export function formatTaka(poisha: string, opts: { sign?: 'in' | 'out'; lang?: L
  * 2 decimals. Anything else (a sign, an exponent, 3 decimals, zero, empty) → null.
  */
 export function takaToPoisha(input: string): string | null {
+  const poisha = toHundredths(input)
+  return poisha !== null && BigInt(poisha) > 0n ? poisha : null
+}
+
+/**
+ * A number with at most 2 decimals, in hundredths, as a digit string: taka → poisha, a percent → basis points.
+ * Like takaToPoisha, but 0 is allowed (a fee of ৳0). Anything else → null.
+ */
+export function toHundredths(input: string): string | null {
   const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(toAsciiDigits(input).trim().replaceAll(',', ''))
-  if (!m) return null
-  const poisha = BigInt(m[1]) * 100n + BigInt((m[2] ?? '').padEnd(2, '0'))
-  return poisha > 0n ? poisha.toString() : null
+  return m ? (BigInt(m[1]) * 100n + BigInt((m[2] ?? '').padEnd(2, '0'))).toString() : null
+}
+
+/** toHundredths back, for an input: "500" → "5", "185" → "1.85". No ৳, no grouping. */
+export function hundredthsText(hundredths: string): string {
+  const v = BigInt(hundredths)
+  return v % 100n === 0n ? String(v / 100n) : `${v / 100n}.${String(v % 100n).padStart(2, '0')}`
 }
 
 /**

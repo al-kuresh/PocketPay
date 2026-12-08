@@ -36,7 +36,8 @@ function Check({ check }: { check: ReconcileCheck }) {
         <dl key={i} className="flex flex-col gap-1 rounded-xl bg-surface-sunken p-3 text-sm wrap-anywhere">
           {Object.entries(m).map(([k, v]) => (
             <div key={k} className="flex flex-wrap gap-x-2">
-              <dt className="text-text-muted">{k}</dt>
+              {/* A field this client has no label for yet still shows, under its own name. */}
+              <dt className="text-text-muted">{t(`admin.reconcile.fields.${k}`, { defaultValue: k })}</dt>
               <dd className={MONEY.has(k) ? 'font-amount text-text' : 'text-text tabular-nums'}>
                 {MONEY.has(k) ? formatSignedTaka(String(v), { lang }) : String(v)}
               </dd>

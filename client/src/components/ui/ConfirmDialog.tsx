@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toLangDigits } from '../../lib/digits'
 import { useLanguage } from '../../stores/language'
@@ -70,12 +70,28 @@ interface ConfirmDialogProps {
   reason?: string
   onReasonChange?(reason: string): void
   quickReasons?: ReasonFieldProps['quick']
+  /** Shown between the message and the reason: a list of changes, a PIN field. */
+  children?: ReactNode
+  /** Confirm stays off (e.g. until the PIN is complete). */
+  confirmDisabled?: boolean
   onConfirm(): void
   onCancel(): void
 }
 
 /** Every admin decision goes through this (TASTE.md, Admin panel). Focus is trapped; it returns to the opener. */
-export function ConfirmDialog({ title, message, confirmLabel, busy = false, reason, onReasonChange, quickReasons, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel,
+  busy = false,
+  reason,
+  onReasonChange,
+  quickReasons,
+  children,
+  confirmDisabled = false,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
   const { t } = useTranslation()
   const needsReason = reason !== undefined
   const confirm = useRef<HTMLButtonElement>(null)
@@ -90,13 +106,14 @@ export function ConfirmDialog({ title, message, confirmLabel, busy = false, reas
   return (
     <Dialog title={title} showTitle onClose={busy ? () => {} : onCancel} className="max-h-full w-full max-w-md gap-4 overflow-y-auto rounded-3xl p-6">
       {message && <p className="text-sm text-text">{message}</p>}
+      {children}
       {needsReason && <ReasonField value={reason} onChange={(r) => onReasonChange?.(r)} quick={quickReasons} />}
       {/* Cancel first: without a reason field it gets the first focus (the safe choice). Confirm sits at the bottom on a phone. */}
       <div className="flex flex-col gap-3 sm:flex-row">
         <Button variant="secondary" disabled={busy} onClick={onCancel}>
           {t('common.cancel')}
         </Button>
-        <Button ref={confirm} loading={busy} disabled={needsReason && !isValidReason(reason)} onClick={onConfirm}>
+        <Button ref={confirm} loading={busy} disabled={confirmDisabled || (needsReason && !isValidReason(reason))} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>

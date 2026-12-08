@@ -28,8 +28,17 @@ afterEach(() => {
   useLanguage.getState().setLang('en')
 })
 
-// Float top-up and Fees & limits come in Task 7, between Transactions and Reconcile.
-const menuItems = [en.admin.nav.dashboard, en.admin.nav.kyc, en.admin.nav.users, en.admin.nav.transactions, en.admin.nav.reconcile, en.admin.nav.audit]
+// The plan's order (8 items).
+const menuItems = [
+  en.admin.nav.dashboard,
+  en.admin.nav.kyc,
+  en.admin.nav.users,
+  en.admin.nav.transactions,
+  en.admin.nav.float,
+  en.admin.nav.rules,
+  en.admin.nav.reconcile,
+  en.admin.nav.audit,
+]
 
 describe('AdminLayout', () => {
   it('from lg: the sidebar with the items in order, the admin, Log out; no menu button', async () => {
