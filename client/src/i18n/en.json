@@ -214,7 +214,8 @@
         "FEE_RULE_UPDATED": "Fee changed",
         "LIMIT_RULE_UPDATED": "Limit changed",
         "SETTING_UPDATED": "Setting changed",
-        "FLOAT_TOPPED_UP": "Agent float topped up"
+        "FLOAT_TOPPED_UP": "Agent float topped up",
+        "RECONCILE_RUN": "Ledger check run"
       }
     }
   },

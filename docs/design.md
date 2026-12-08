@@ -460,10 +460,10 @@ Base path `/api/v1`. Responses use this shape:
 | POST `/admin/users/:id/unlock` | admin | Clear a PIN lockout |
 | GET `/admin/audit-logs?actorId&targetId&action&from&to&cursor&limit` | admin | Audit trail |
 | GET `/admin/stats` | admin | Dashboard numbers (7b) |
-| GET `/admin/transactions` | admin | All transactions (7b) |
-| POST `/admin/agents/:id/float` | admin | Float top-up (7b) |
-| GET/PUT `/admin/fees` · GET/PUT `/admin/limits` | admin | Edit rules (7b) |
-| GET `/admin/reconcile` | admin | Ledger check (7b) |
+| POST `/admin/transactions/search` · GET `/admin/transactions/:trxId` | admin | All transactions: search (`trxId`, `phone` on either side, `type`, `from`, `to` in a JSON body) and one with its ledger entries (7b, see AV) |
+| POST `/admin/agents/:id/float` | admin | Float top-up with the admin's PIN and an `Idempotency-Key` (7b) |
+| GET `/admin/rules` · PUT `/admin/rules/fees/:type` · `/limits/:type` · `/settings/customer-max-balance` · `/settings/float-topup-max` | admin | Edit fees, limits and settings (7b) |
+| POST `/admin/reconcile` | admin | Ledger check, audited, 6 a minute per admin (7b, see AV) |
 
 Every `/admin/*` route is `requireAuth` → `requireRole('ADMIN')`, rate limited per admin, and answered with `Cache-Control: no-store`.
 
@@ -754,6 +754,7 @@ The approved direction is the canvas "PocketPay redesign: Kantha direction" (scr
 - AS. **KYC images are shown whole, never cropped:** `object-contain` on `surface-sunken` in a fixed box: 3:2 tiles with padding (a rounded `overflow-hidden` tile cut the image's corners), and full size 3:4 on a phone (a portrait selfie gets twice the room of 3:2) and 3:2 from `lg`. On a short screen the full-size box shrinks and the image still fits.
 - AT. **The admin app bar is sticky on phones**, unlike the customer app bar: the admin has no bottom nav, so the menu button must stay in reach on a long page (the KYC review is about 1,640px tall at 390px).
 - AU. **The users search is `POST /admin/users/search`, not `GET /admin/users?q=`** (Phase 7a review, R1). The 7a plan both banned the full NID from URLs and specified an exact-NID match in `?q=`; the URL rule wins. Hosting access logs keep full URLs, beyond the app's own query-string-free request log. The search reads and changes nothing, so a POST is not RESTful in the strict sense; that is the accepted cost. All fields moved to the body (not only an NID-shaped `q`), so there is one way to search and the client can't pick the wrong one. The client query uses `gcTime: 0`, so results that an NID matched leave the cache when the admin leaves Users. `GET /admin/users/:id` is unchanged (an id, not an NID).
+- AV. **Two 7b admin endpoints are POSTs, not the GETs first listed in §9** (Phase 7b plan). The transactions search is `POST /admin/transactions/search`, for the same reason as AU: a phone may be in it, and a phone never goes in a URL. The reconcile is `POST /admin/reconcile`: it is read-only on the ledger, but it runs a full-ledger check and audits it (`RECONCILE_RUN`), so it must never be a GET that a browser, proxy or prefetch could repeat or cache. It has its own limit, 6 a minute per admin.
 
 ## 16. Left to the builder
 - Exact component styling within the §11 palette (decided in Phase 6).

@@ -1063,6 +1063,122 @@ key again (the original receipt). The same key with a different amount or agent 
 the admin. A new top-up (not a replay) writes an audit row `FLOAT_TOPPED_UP` with
 `{ agentId, trxId, amount }`.
 
+### `GET /admin/stats`
+
+The dashboard numbers. "Today" is the current Dhaka day (00:00–24:00 +06:00). Money is poisha as
+a string.
+
+```json
+{
+  "success": true,
+  "data": {
+    "users": {
+      "CUSTOMER": { "PENDING_KYC": 1, "ACTIVE": 2, "REJECTED": 0, "FROZEN": 0 },
+      "AGENT": { "PENDING_KYC": 0, "ACTIVE": 1, "REJECTED": 0, "FROZEN": 1 },
+      "MERCHANT": { "PENDING_KYC": 0, "ACTIVE": 0, "REJECTED": 1, "FROZEN": 0 },
+      "ADMIN": { "PENDING_KYC": 0, "ACTIVE": 1, "REJECTED": 0, "FROZEN": 0 }
+    },
+    "pendingKyc": 1,
+    "today": {
+      "date": "2026-12-03",
+      "byType": {
+        "SEND_MONEY": { "count": 1, "amount": "50000" },
+        "CASH_IN": { "count": 0, "amount": "0" },
+        "CASH_OUT": { "count": 1, "amount": "100000" },
+        "PAYMENT": { "count": 0, "amount": "0" },
+        "FLOAT_TOPUP": { "count": 1, "amount": "2000000" }
+      },
+      "fees": "1950"
+    },
+    "fees": { "allTime": "2450" },
+    "eMoneyIssued": "13000000",
+    "agentFloat": "12100400"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `users` | every role × status, `0` when there is none |
+| `pendingKyc` | KYC submissions waiting for review (the KYC queue) |
+| `today.byType` | completed transactions created today, per type: how many and the sum of `amount` (every type is present) |
+| `today.fees` / `fees.allTime` | what reached the fee wallet today / ever (`SYSTEM_FEES` balance). A Cash Out fee counts without the agent's commission, so both count the same thing |
+| `eMoneyIssued` | −`SYSTEM_FLOAT` balance: all the e-money ever issued by float top-ups |
+| `agentFloat` | the sum of every agent's balance |
+
+### `POST /admin/transactions/search`
+
+Every transaction, newest first. A POST so a phone travels in the body, never in a URL (as
+`POST /admin/users/search`). Every field is optional:
+
+| Field | Rule |
+|---|---|
+| `trxId` | an exact trxId (`PP` + 8 characters); malformed → 400 |
+| `phone` | `01XXXXXXXXX` (Bangla digits accepted); matches the account on **either** side. An unknown phone → no items |
+| `type` | `SEND_MONEY` · `CASH_IN` · `CASH_OUT` · `PAYMENT` · `FLOAT_TOPUP` |
+| `from`, `to` | inclusive Dhaka days, `YYYY-MM-DD` |
+| `cursor`, `limit` | the previous page's `nextCursor`; 1–50, default 20 |
+
+**200** `{ "items": [<item>], "nextCursor": "<id>" | null }`, where an item is:
+
+```json
+{
+  "trxId": "PP7KQ3MZ2A",
+  "type": "SEND_MONEY",
+  "status": "COMPLETED",
+  "amount": "50000",
+  "fee": "500",
+  "from": { "userId": "…", "name": "Rahim Uddin", "phone": "01711111111", "role": "CUSTOMER" },
+  "to": { "userId": "…", "name": "Karim Hossain", "phone": "01722222222", "role": "CUSTOMER" },
+  "initiatedBy": { "id": "…", "name": "Rahim Uddin", "role": "CUSTOMER" },
+  "createdAt": "2026-12-02T04:00:00.000Z"
+}
+```
+
+A party is a user (the full name and phone: admins only) or a system wallet: `{ "system": "FLOAT" }`
+(a float top-up's sender) or `{ "system": "FEES" }`. The idempotency key is never returned.
+
+### `GET /admin/transactions/:trxId`
+
+The item above plus `note`, `hasIdempotencyKey` (whether one exists, never its value) and every
+ledger entry in posting order: `entries: [{ walletId, wallet: <party>, amount, balanceAfter }]`
+(amounts signed; they sum to 0). Unknown → `404 TRANSACTION_NOT_FOUND`; malformed → 400.
+
+### `POST /admin/reconcile`
+
+Runs the 5 ledger checks (design.md §8.4) on one consistent snapshot. Read-only: the only write is
+an audit row `RECONCILE_RUN` with `{ ok }`. A POST because it runs a check: it must never be a
+cached or prefetched GET. At most **6 a minute per admin** (on top of the 120 for `/admin/*`),
+then `429 RATE_LIMITED`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "ok": false,
+    "checkedWallets": 3,
+    "checkedTransactions": 1,
+    "ledgerTotal": "0",
+    "cachedTotal": "100",
+    "checks": [
+      { "name": "WALLET_BALANCES", "ok": false, "mismatches": [{ "walletId": "…", "type": "AGENT", "cached": "5000100", "ledger": "5000000" }] },
+      { "name": "LATEST_BALANCE_AFTER", "ok": false, "mismatches": [{ "walletId": "…", "cached": "5000100", "lastBalanceAfter": "5000000" }] },
+      { "name": "TRANSACTIONS_BALANCED", "ok": true, "mismatches": [] },
+      { "name": "TOTALS_ZERO", "ok": false, "mismatches": [{ "ledgerTotal": "0", "cachedTotal": "100" }] },
+      { "name": "BALANCE_CHAIN", "ok": true, "mismatches": [] }
+    ]
+  }
+}
+```
+
+| Check | A mismatch |
+|---|---|
+| `WALLET_BALANCES` | a wallet's cached balance ≠ the sum of its entries: `{ walletId, type, cached, ledger }` |
+| `LATEST_BALANCE_AFTER` | a cached balance ≠ its latest entry's `balanceAfter`: `{ walletId, cached, lastBalanceAfter }` |
+| `TRANSACTIONS_BALANCED` | a transaction whose entries don't sum to 0, or with fewer than 2: `{ transactionId, trxId, sum, entryCount }` |
+| `TOTALS_ZERO` | all entries or all cached balances don't sum to 0: `{ ledgerTotal, cachedTotal }` |
+| `BALANCE_CHAIN` | an entry's `balanceAfter` ≠ the previous one's plus its amount: `{ walletId, seq, balanceAfter, expected }` |
+
 ---
 
 ## Error codes
@@ -1153,8 +1269,4 @@ Codes any endpoint can return:
 
 ## Coming next
 
-Planned in [design.md §9](design.md#9-api-v1), not implemented yet:
-
-| Group | Endpoints | Phase |
-|---|---|---|
-| Admin | `/admin/stats`, `/admin/transactions`, `/admin/reconcile` | 7b |
+Nothing: every endpoint in [design.md §9](design.md#9-api-v1) is built.

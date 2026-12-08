@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { KycStatus, Role, UserStatus } from '../../generated/prisma/enums';
 import { toAsciiDigits } from '../../utils/digits';
-import { historyQuery, transferBody } from '../transactions/transactions.schemas';
+import { phoneSchema } from '../auth/auth.schemas';
+import { historyQuery, transferBody, trxIdParams } from '../transactions/transactions.schemas';
 
 export const idParams = z.object({ id: z.uuid() });
 
@@ -44,6 +45,20 @@ export const auditListQuery = z.object({
   ...page,
 });
 export type AuditListQuery = z.infer<typeof auditListQuery>;
+
+/**
+ * POST /admin/transactions/search. A body, not a query string: the phone is never in a URL.
+ * `phone` matches the account on either side; `from`/`to` are inclusive Dhaka days.
+ */
+export const transactionsSearchBody = z.object({
+  trxId: trxIdParams.shape.trxId.optional(),
+  phone: phoneSchema.optional(),
+  type: historyQuery.shape.type,
+  from: historyQuery.shape.from,
+  to: historyQuery.shape.to,
+  ...page,
+});
+export type TransactionsSearchBody = z.infer<typeof transactionsSearchBody>;
 
 /** PATCH /admin/kyc/:id */
 export const kycReviewBody = z.discriminatedUnion('decision', [

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { vi } from 'vitest';
 import type { Role } from '../../src/generated/prisma/enums';
 import { prisma } from '../../src/lib/prisma';
 import { postTransaction } from '../../src/modules/ledger/ledger.service';
@@ -65,4 +66,18 @@ export async function fund(walletId: string, amount: bigint, initiatedById: stri
 
 export async function balanceOf(walletId: string): Promise<bigint> {
   return (await prisma.wallet.findUniqueOrThrow({ where: { id: walletId } })).balance;
+}
+
+/**
+ * postTransaction with created_at = `when`. created_at can't be edited after the insert (guard 9),
+ * so only Date is faked while it runs: Prisma stamps @default(now()) from the app's clock.
+ */
+export async function postAt(when: Date, input: PostTransactionInput) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(when);
+  try {
+    return await postTransaction(input);
+  } finally {
+    vi.useRealTimers();
+  }
 }

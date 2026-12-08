@@ -1,7 +1,7 @@
 import { type Request, type RequestHandler, Router } from 'express';
 import type { StorageProvider } from '../../lib/storage';
 import { requireAuth, requireRole } from '../../middlewares/auth';
-import { adminLimiter } from '../../middlewares/rateLimit';
+import { adminLimiter, reconcileLimiter } from '../../middlewares/rateLimit';
 import { requireIdempotencyKey } from '../../middlewares/idempotency';
 import { validateBody, validateParams, validateQuery } from '../../middlewares/validate';
 import {
@@ -18,12 +18,18 @@ import {
   limitRuleEdit,
   type RuleType,
   ruleTypeParams,
+  type TransactionsSearchBody,
+  transactionsSearchBody,
   userStatusBody,
   usersSearchBody,
 } from './admin.schemas';
+import { trxIdParams } from '../transactions/transactions.schemas';
 import type { Actor } from './admin.shared';
 import { listAudit } from './audit.service';
 import { topUpFloat } from './float.service';
+import { runReconcile } from './reconcile.service';
+import { getStats } from './stats.service';
+import { getTransaction, searchTransactions } from './transactions.service';
 import { getKyc, listKyc, reviewKyc } from './kyc.service';
 import { getRules, updateFeeRule, updateLimitRule, updateSetting } from './rules.service';
 import { changeUserStatus, getUser, listUsers, unlockUser } from './users.service';
@@ -77,6 +83,25 @@ export function createAdminRouter(deps: { storage: StorageProvider }): Router {
 
   router.get('/audit-logs', validateQuery(auditListQuery), async (_req, res) => {
     res.json({ success: true, data: await listAudit(res.locals.query as AuditListQuery) });
+  });
+
+  router.get('/stats', async (_req, res) => {
+    res.json({ success: true, data: await getStats() });
+  });
+
+  // A POST so a phone travels in the body, never in the URL (as POST /users/search).
+  router.post('/transactions/search', validateBody(transactionsSearchBody), async (req, res) => {
+    res.json({ success: true, data: await searchTransactions(req.body as TransactionsSearchBody) });
+  });
+
+  router.get('/transactions/:trxId', validateParams(trxIdParams), async (_req, res) => {
+    const { trxId } = res.locals.params as { trxId: string };
+    res.json({ success: true, data: await getTransaction(trxId) });
+  });
+
+  // A POST: it runs a check (and audits it), so it must never be a cached or prefetched GET.
+  router.post('/reconcile', reconcileLimiter, async (req, res) => {
+    res.json({ success: true, data: await runReconcile(actor(req)) });
   });
 
   router.get('/rules', async (_req, res) => {
