@@ -3,7 +3,7 @@ import moneySource from './money.ts?raw'
 import keypadSource from '../components/ui/AmountKeypad.tsx?raw'
 import flowSource from '../features/transfer/TransferFlow.tsx?raw'
 import { toAsciiDigits, toLangDigits } from './digits'
-import { editAmount, formatTaka, takaToPoisha } from './money'
+import { editAmount, formatSignedTaka, formatTaka, takaToPoisha } from './money'
 
 describe('formatTaka', () => {
   it.each([
@@ -33,6 +33,17 @@ describe('formatTaka', () => {
 
   it('refuses anything that is not a poisha string', () => {
     for (const bad of ['', '-5', '1.5', 'abc', ' 5']) expect(() => formatTaka(bad)).toThrow(RangeError)
+  })
+})
+
+describe('formatSignedTaka', () => {
+  it('a minus becomes −৳; plus only above zero; bn digits; a bad string still throws', () => {
+    expect(formatSignedTaka('-5000100')).toBe('−৳50,001.00')
+    expect(formatSignedTaka('5000000')).toBe('৳50,000.00')
+    expect(formatSignedTaka('50000', { plus: true })).toBe('+৳500.00')
+    expect(formatSignedTaka('0', { plus: true })).toBe('৳0.00')
+    expect(formatSignedTaka('-150050', { lang: 'bn' })).toBe('−৳১,৫০০.৫০')
+    for (const bad of ['', '-', '--5', '1.5', '+5']) expect(() => formatSignedTaka(bad)).toThrow(RangeError)
   })
 })
 

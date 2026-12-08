@@ -38,3 +38,13 @@ export function editAmount(text: string, next: string): string {
   const clean = toAsciiDigits(next).replaceAll(',', '').replace(/^\./, '0.').replace(/^0+(?=\d)/, '')
   return /^\d{0,7}(\.\d{0,2})?$/.test(clean) ? clean : text
 }
+
+/**
+ * A signed poisha string ("-500" or "500") → "−৳5.00" or "৳5.00"; `plus` writes "+৳5.00" above zero. For ledger
+ * entries and system wallets, which go below zero (formatTaka itself takes only unsigned poisha).
+ */
+export function formatSignedTaka(poisha: string, opts: { lang?: Lang; plus?: boolean } = {}): string {
+  const out = poisha.startsWith('-')
+  const abs = out ? poisha.slice(1) : poisha
+  return formatTaka(abs, { lang: opts.lang, sign: out ? 'out' : opts.plus && /[1-9]/.test(abs) ? 'in' : undefined })
+}

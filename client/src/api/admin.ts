@@ -1,7 +1,7 @@
 // /admin/* (docs/api.md and the Phase 7a Task 3-5 report). Every response is Cache-Control: no-store on the server;
 // on the client these live only in React Query's memory, never in storage. The full NID is only in KycDetail.
 import { api } from './client'
-import type { Envelope, KycStatus, Role, UserStatus } from './types'
+import type { Envelope, KycStatus, Role, TxType, UserStatus } from './types'
 
 export interface Page<T> {
   items: T[]
@@ -106,5 +106,82 @@ export async function unlockUser(id: string) {
   return data.data
 }
 
-export const listAudit = (params: { action?: string; from?: string; to?: string; cursor?: string }) =>
+/** `actorId` / `targetId`: one user's entries, by them or about them. */
+export const listAudit = (params: { action?: string; from?: string; to?: string; actorId?: string; targetId?: string; cursor?: string }) =>
   get<Page<AuditItem>>('/admin/audit-logs', params)
+
+export type StatsTxType = TxType | 'FLOAT_TOPUP'
+
+/** GET /admin/stats. Money is poisha as a string. `today` is the Dhaka day `date`; only COMPLETED transactions. */
+export interface AdminStats {
+  users: Record<Role, Record<UserStatus, number>>
+  pendingKyc: number
+  today: { date: string; byType: Record<StatsTxType, { count: number; amount: string }>; fees: string }
+  fees: { allTime: string }
+  eMoneyIssued: string
+  agentFloat: string
+}
+
+export const getStats = () => get<AdminStats>('/admin/stats')
+
+/** One of reconcileLedger()'s 5 checks. A mismatch's money fields are signed poisha strings (system wallets go below 0). */
+export interface ReconcileCheck {
+  name: 'WALLET_BALANCES' | 'LATEST_BALANCE_AFTER' | 'TRANSACTIONS_BALANCED' | 'TOTALS_ZERO' | 'BALANCE_CHAIN'
+  ok: boolean
+  mismatches: Array<Record<string, string | number>>
+}
+
+/** POST /admin/reconcile: read-only (one audit row), at most 6 a minute per admin. */
+export interface ReconcileReport {
+  ok: boolean
+  checkedWallets: number
+  checkedTransactions: number
+  ledgerTotal: string
+  cachedTotal: string
+  checks: ReconcileCheck[]
+}
+
+export async function runReconcile() {
+  const { data } = await api.post<Envelope<ReconcileReport>>('/admin/reconcile')
+  return data.data
+}
+
+/** A side of a transaction as an admin sees it: the full name and phone, or a system wallet. */
+export type TxParty = { userId: string; name: string; phone: string; role: Role } | { system: 'FEES' | 'FLOAT' }
+
+/** An item of POST /admin/transactions/search. */
+export interface AdminTx {
+  trxId: string
+  type: StatsTxType
+  status: 'COMPLETED' | 'REVERSED'
+  amount: string
+  fee: string
+  from: TxParty
+  to: TxParty
+  initiatedBy: { id: string; name: string; role: Role }
+  createdAt: string
+}
+
+/** GET /admin/transactions/:trxId. Entry amounts and balances are SIGNED poisha strings, in posting order. */
+export interface AdminTxDetail extends AdminTx {
+  note: string | null
+  hasIdempotencyKey: boolean
+  entries: Array<{ walletId: string; wallet: TxParty; amount: string; balanceAfter: string }>
+}
+
+export interface TxSearch {
+  trxId?: string
+  phone?: string
+  type?: StatsTxType
+  from?: string
+  to?: string
+  cursor?: string
+}
+
+/** A POST: the phone is never in a URL. */
+export async function searchTransactions(body: TxSearch) {
+  const { data } = await api.post<Envelope<Page<AdminTx>>>('/admin/transactions/search', body)
+  return data.data
+}
+
+export const getTransaction = (trxId: string) => get<AdminTxDetail>(`/admin/transactions/${encodeURIComponent(trxId)}`)

@@ -1,5 +1,5 @@
 // Fake admin API data for the admin page tests. Demo people only (the seed's Jamal Uddin and Nusrat Jahan).
-import type { AdminUser, AdminUserDetail, AuditItem, KycDetail, KycListItem } from '../api/admin'
+import type { AdminStats, AdminTx, AdminTxDetail, AdminUser, AdminUserDetail, AuditItem, KycDetail, KycListItem, ReconcileCheck, ReconcileReport } from '../api/admin'
 import { testUser } from './server'
 
 export const JAMAL_ID = '2b0d6c1e-5f4a-4b3c-9d8e-7f6a5b4c3d2e'
@@ -76,5 +76,87 @@ export const userDetail = (overrides: Partial<AdminUserDetail> = {}): AdminUserD
   balance: '1234550',
   latestKyc: { id: SUBMISSION_ID, status: 'APPROVED' },
   recentAudit: [auditItem({ action: 'KYC_APPROVED', metadata: { submissionId: SUBMISSION_ID, userId: JAMAL_ID } })],
+  ...overrides,
+})
+
+/** GET /admin/stats (fake numbers). Today's volume over all 5 types: 10850000 = ৳1,08,500.00; count 7. */
+export const stats = (overrides: Partial<AdminStats> = {}): AdminStats => ({
+  users: {
+    CUSTOMER: { PENDING_KYC: 1, ACTIVE: 5, REJECTED: 1, FROZEN: 0 },
+    AGENT: { PENDING_KYC: 0, ACTIVE: 2, REJECTED: 0, FROZEN: 1 },
+    MERCHANT: { PENDING_KYC: 0, ACTIVE: 1, REJECTED: 0, FROZEN: 0 },
+    ADMIN: { PENDING_KYC: 0, ACTIVE: 1, REJECTED: 0, FROZEN: 0 },
+  },
+  pendingKyc: 2,
+  today: {
+    date: '2026-12-03',
+    byType: {
+      SEND_MONEY: { count: 3, amount: '150000' },
+      CASH_IN: { count: 1, amount: '500000' },
+      CASH_OUT: { count: 2, amount: '200000' },
+      PAYMENT: { count: 0, amount: '0' },
+      FLOAT_TOPUP: { count: 1, amount: '10000000' },
+    },
+    fees: '4250',
+  },
+  fees: { allTime: '123450' },
+  eMoneyIssued: '25000000',
+  agentFloat: '24000000',
+  ...overrides,
+})
+
+const check = (name: ReconcileCheck['name'], mismatches: ReconcileCheck['mismatches'] = []): ReconcileCheck => ({ name, ok: mismatches.length === 0, mismatches })
+
+/** POST /admin/reconcile on a clean ledger. */
+export const reconcileOk = (): ReconcileReport => ({
+  ok: true,
+  checkedWallets: 12,
+  checkedTransactions: 40,
+  ledgerTotal: '0',
+  cachedTotal: '0',
+  checks: [check('WALLET_BALANCES'), check('LATEST_BALANCE_AFTER'), check('TRANSACTIONS_BALANCED'), check('TOTALS_ZERO'), check('BALANCE_CHAIN')],
+})
+
+/** The Task 4 corruption case: one agent's cached balance 100 poisha too high. */
+export const reconcileBroken = (): ReconcileReport => ({
+  ...reconcileOk(),
+  ok: false,
+  cachedTotal: '100',
+  checks: [
+    check('WALLET_BALANCES', [{ walletId: 'a1b2c3d4-0000-4000-8000-000000000001', type: 'AGENT', cached: '5000100', ledger: '5000000' }]),
+    check('LATEST_BALANCE_AFTER', [{ walletId: 'a1b2c3d4-0000-4000-8000-000000000001', cached: '5000100', lastBalanceAfter: '5000000' }]),
+    check('TRANSACTIONS_BALANCED'),
+    check('TOTALS_ZERO', [{ ledgerTotal: '0', cachedTotal: '100' }]),
+    check('BALANCE_CHAIN'),
+  ],
+})
+
+export const NUSRAT_ID = '3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a'
+export const TRX_ID = 'PP7K2M9QXA'
+
+/** A ৳500 Send Money from Nusrat Jahan to Jamal Uddin, fee ৳5 (fake). */
+export const txItem = (overrides: Partial<AdminTx> = {}): AdminTx => ({
+  trxId: TRX_ID,
+  type: 'SEND_MONEY',
+  status: 'COMPLETED',
+  amount: '50000',
+  fee: '500',
+  from: { userId: NUSRAT_ID, name: 'Nusrat Jahan', phone: '01800000007', role: 'CUSTOMER' },
+  to: { userId: JAMAL_ID, name: 'Jamal Uddin', phone: '01800000006', role: 'CUSTOMER' },
+  initiatedBy: { id: NUSRAT_ID, name: 'Nusrat Jahan', role: 'CUSTOMER' },
+  createdAt: '2026-12-03T05:00:00.000Z',
+  ...overrides,
+})
+
+/** txItem's detail: the 3 entries sum to 0 (−50500 + 50000 + 500). */
+export const txDetail = (overrides: Partial<AdminTxDetail> = {}): AdminTxDetail => ({
+  ...txItem(),
+  note: 'Rent for December',
+  hasIdempotencyKey: true,
+  entries: [
+    { walletId: 'w-nusrat', wallet: txItem().from, amount: '-50500', balanceAfter: '100000' },
+    { walletId: 'w-jamal', wallet: txItem().to, amount: '50000', balanceAfter: '250000' },
+    { walletId: 'w-fees', wallet: { system: 'FEES' }, amount: '500', balanceAfter: '123450' },
+  ],
   ...overrides,
 })

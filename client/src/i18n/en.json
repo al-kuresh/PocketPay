@@ -103,7 +103,10 @@
       "audit": "Audit log",
       "menu": "Open menu",
       "close": "Close menu",
-      "pending": "pending"
+      "pending": "pending",
+      "dashboard": "Dashboard",
+      "transactions": "Transactions",
+      "reconcile": "Reconcile"
     },
     "fields": {
       "name": "Name",
@@ -216,7 +219,80 @@
         "SETTING_UPDATED": "Setting changed",
         "FLOAT_TOPPED_UP": "Agent float topped up",
         "RECONCILE_RUN": "Ledger check run"
+      },
+      "user": "User",
+      "userHint": "Phone number or name",
+      "noUsers": "No users found",
+      "userAs": "Show entries",
+      "aboutThem": "About them",
+      "byThem": "By them",
+      "clearUser": "Clear {{name}}"
+    },
+    "dashboard": {
+      "pendingKyc": "Pending KYC",
+      "todayCount": "Transactions today",
+      "todayVolume": "Volume today",
+      "todayFees": "Fees today",
+      "allTimeFees": "Fees, all time",
+      "eMoneyIssued": "E-money issued",
+      "agentFloat": "Agent float",
+      "users": "Users",
+      "total": "Total",
+      "today": "Today, {{date}}",
+      "type": "Type",
+      "count": "Count",
+      "amount": "Amount"
+    },
+    "reconcile": {
+      "intro": "Checks that every balance matches the ledger. It only reads: nothing changes.",
+      "run": "Run check",
+      "checks": "Checks",
+      "passed": "Passed",
+      "failed": "Failed",
+      "ok": "All 5 checks passed.",
+      "notOk_one": "{{count, number}} of 5 checks failed.",
+      "notOk_other": "{{count, number}} of 5 checks failed.",
+      "ranAt": "Ran at {{time}}",
+      "summary": "{{wallets}} wallets and {{transactions}} transactions checked.",
+      "names": {
+        "WALLET_BALANCES": "Wallet balances match the ledger",
+        "LATEST_BALANCE_AFTER": "Each wallet's last entry matches its balance",
+        "TRANSACTIONS_BALANCED": "Every transaction sums to zero",
+        "TOTALS_ZERO": "All money in the system sums to zero",
+        "BALANCE_CHAIN": "Every entry follows from the one before"
       }
+    },
+    "tx": {
+      "search": "Search",
+      "searchHint": "A TrxID (PP and 8 characters) or a full 11-digit phone number",
+      "searchInvalid": "Type a TrxID like PP7K2M9QXA or a full 11-digit phone number.",
+      "open": "Open {{trxId}}",
+      "empty": "No transactions found",
+      "emptyBody": "Try another search, type or date range.",
+      "back": "All transactions",
+      "trxId": "TrxID",
+      "from": "From",
+      "to": "To",
+      "amount": "Amount",
+      "fee": "Fee",
+      "time": "Time",
+      "statusLabel": "Status",
+      "status": {
+        "COMPLETED": "Completed",
+        "REVERSED": "Reversed"
+      },
+      "system": {
+        "FEES": "PocketPay fees",
+        "FLOAT": "PocketPay float"
+      },
+      "initiatedBy": "Started by",
+      "note": "Note",
+      "parties": "Parties",
+      "entries": "Ledger entries",
+      "wallet": "Wallet",
+      "balanceAfter": "Balance after",
+      "entriesSum": "Sum of entries",
+      "unbalanced": "The entries don't sum to zero. Run the ledger check."
     }
   },
   "register": {

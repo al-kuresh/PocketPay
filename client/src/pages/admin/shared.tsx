@@ -3,7 +3,7 @@ import { ArrowLeft, Inbox } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import type { Page } from '../../api/admin'
+import type { Page, TxParty } from '../../api/admin'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { errorMessage } from '../../i18n/errors'
@@ -75,5 +75,23 @@ export function Section({ id, title, children }: { id: string; title: string; ch
       </h2>
       {children}
     </section>
+  )
+}
+
+/** A side of a transaction: the user's name (a link to them with `link`) over their phone, or the system wallet. */
+export function PartyName({ party, link }: { party: TxParty; link?: boolean }) {
+  const { t } = useTranslation()
+  if ('system' in party) return <span>{t(`admin.tx.system.${party.system}`)}</span>
+  return (
+    <span className="inline-flex flex-col">
+      {link ? (
+        <Link to={`/admin/users/${party.userId}`} className="inline-flex min-h-11 w-fit items-center font-semibold text-primary-dark underline">
+          {party.name}
+        </Link>
+      ) : (
+        <span>{party.name}</span>
+      )}
+      <span className="text-text-muted tabular-nums">{party.phone}</span>
+    </span>
   )
 }
