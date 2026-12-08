@@ -105,7 +105,7 @@ describe('Transactions', () => {
     expect(bodies.map((b) => b.cursor)).toEqual([undefined, 'c1'])
   })
 
-  it('from lg: a table row with both parties, money in font-amount, linking to the detail', async () => {
+  it('from xl: a table row with both parties, money in font-amount, linking to the detail', async () => {
     setScreen('desktop')
     const { user } = await renderPage('/admin/transactions')
     await user.click(await screen.findByRole('button', { name: en.common.loadMore }))
@@ -124,8 +124,8 @@ describe('Transactions', () => {
     expect(within(topup).getByText(en.admin.tx.system.FLOAT)).toBeInTheDocument()
   })
 
-  it('below lg: cards, no table', async () => {
-    setScreen('phone')
+  it.each(['phone', 'laptop'] as const)('below xl (%s): cards, no table (8 columns overflow 1024px)', async (size) => {
+    setScreen(size)
     await renderPage('/admin/transactions')
     expect(within(await screen.findByRole('list', { name: en.admin.nav.transactions })).getByText('৳500.00')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()

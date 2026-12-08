@@ -25,6 +25,10 @@ interface FieldDef {
 }
 type Row = Record<string, string | number | null>
 type Draft = Record<string, string>
+interface FieldError {
+  key: string
+  than?: string
+}
 
 const FEE_FIELDS = (type: RuleType): FieldDef[] => [
   { name: 'flatFee', kind: 'money' },
@@ -58,14 +62,17 @@ function parse(f: FieldDef, text: string): { value: Row[string] } | { error: str
   return v !== null && BigInt(v) <= 10_000n ? { value: Number(v) } : { error: 'percent' }
 }
 
-// shortcut: the server's 400s carry English messages, not codes; these are matched by text. Upgrade when it sends codes.
-const SERVER_MESSAGES: Array<[RegExp, string]> = [
-  [/^Set a flat fee or a percent/, 'flatOrPercent'],
-  [/^The commission must not be more/, 'commissionAboveFee'],
-  [/^Only Cash Out/, 'commissionOnlyCashOut'],
-  [/^Must not be more than (\w+)$/, 'notMoreThan'],
-  [/^Must be more than 0/, 'aboveZero'],
-]
+/** The server's stable 400 codes (docs/api.md) → `admin.rules.errors.*`. An unknown code shows "invalid". */
+const SERVER_CODES: Record<string, string> = {
+  NOT_POISHA: 'money',
+  PERCENT_OUT_OF_RANGE: 'percent',
+  COUNT_OUT_OF_RANGE: 'count',
+  COMMISSION_NOT_CASH_OUT: 'commissionOnlyCashOut',
+  COMMISSION_ABOVE_FEE: 'commissionAboveFee',
+  FLAT_AND_PERCENT: 'flatOrPercent',
+  ABOVE_HIGHER_LIMIT: 'notMoreThan',
+  NOT_POSITIVE: 'aboveZero',
+}
 
 interface RuleFormProps {
   /** Already translated: the form's name and the dialog's "Change …?". */
@@ -83,11 +90,13 @@ interface RuleFormProps {
 
 /** One rule row's fields, Save → a dialog with each change (before → after) and a reason → PUT. */
 function RuleForm({ name, heading, fields, row, path, typed, onConflict, onSaved }: RuleFormProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const lang = useLanguage((s) => s.lang)
   const toast = useToast()
   const [draft, setDraft] = useState<Draft>(() => Object.fromEntries(fields.map((f) => [f.name, toText(f.kind, row[f.name])])))
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  // Per field: the `admin.rules.errors.*` key (and the higher field, for notMoreThan), translated when shown, so a
+  // language switch translates it too.
+  const [errors, setErrors] = useState<Record<string, FieldError>>({})
   const [noChanges, setNoChanges] = useState(false)
   const [pending, setPending] = useState<{ after: Row; changed: FieldDef[] } | null>(null)
   const [reason, setReason] = useState('')
@@ -104,10 +113,10 @@ function RuleForm({ name, heading, fields, row, path, typed, onConflict, onSaved
 
   function save() {
     const after: Row = { ...row }
-    const found: Record<string, string> = {}
+    const found: Record<string, FieldError> = {}
     for (const f of fields) {
       const r = parse(f, draft[f.name])
-      if ('error' in r) found[f.name] = t(`admin.rules.errors.${r.error}`)
+      if ('error' in r) found[f.name] = { key: r.error }
       else after[f.name] = r.value
     }
     setErrors(found)
@@ -150,16 +159,18 @@ function RuleForm({ name, heading, fields, row, path, typed, onConflict, onSaved
     )
   }
 
-  /** `[{ path: 'after.<field>', message }]` → this form's fields, translated. */
+  /** `[{ path: 'after.<field>', code, than? }]` → this form's fields. */
   function serverFieldErrors(err: ApiError) {
-    const marked: Record<string, string> = {}
-    for (const issue of Array.isArray(err.details) ? (err.details as Array<{ path?: unknown; message?: unknown }>) : []) {
+    const marked: Record<string, FieldError> = {}
+    type Issue = { path?: unknown; code?: unknown; than?: unknown }
+    for (const issue of Array.isArray(err.details) ? (err.details as Issue[]) : []) {
       const field = typeof issue.path === 'string' ? issue.path.replace(/^after\./, '') : ''
       if (!fields.some((f) => f.name === field)) continue
-      const message = typeof issue.message === 'string' ? issue.message : ''
-      const hit = SERVER_MESSAGES.find(([re]) => re.test(message))
-      const other = hit && message.match(hit[0])?.[1]
-      marked[field] = hit ? t(`admin.rules.errors.${hit[1]}`, other ? { field: label(other) } : {}) : t('admin.rules.errors.invalid')
+      const key = typeof issue.code === 'string' ? SERVER_CODES[issue.code] : undefined
+      const than = typeof issue.than === 'string' ? issue.than : ''
+      // notMoreThan needs the higher field's name; without a known one it says only "check".
+      const known = key && (key !== 'notMoreThan' || i18n.exists(`admin.rules.fields.${than}`))
+      marked[field] = known ? { key, than } : { key: 'invalid' }
     }
     return marked
   }
@@ -185,7 +196,7 @@ function RuleForm({ name, heading, fields, row, path, typed, onConflict, onSaved
                 inputMode={f.kind === 'count' ? 'numeric' : 'decimal'}
                 autoComplete="off"
                 value={draft[f.name]}
-                error={errors[f.name]}
+                error={errors[f.name] && t(`admin.rules.errors.${errors[f.name].key}`, { field: label(errors[f.name].than ?? '') })}
                 hint={f.optional ? t('admin.rules.noLimitHint') : undefined}
                 onChange={(e) => {
                   setDraft((d) => ({ ...d, [f.name]: e.target.value }))
@@ -201,7 +212,8 @@ function RuleForm({ name, heading, fields, row, path, typed, onConflict, onSaved
         })}
       </div>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
-        <Button type="submit" className="lg:max-w-xs">
+        {/* Secondary: 10 forms on one page; the dialog's confirm is the primary action (TASTE: one primary). */}
+        <Button type="submit" variant="secondary" className="lg:max-w-xs">
           {t('admin.rules.save')}
         </Button>
         <p role="status" className="text-sm text-text-muted">

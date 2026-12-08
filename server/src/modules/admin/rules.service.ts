@@ -14,7 +14,8 @@ import {
 } from './admin.schemas';
 
 type Tx = Prisma.TransactionClient;
-type Issue = { path: string; message: string };
+/** A 400 issue; `code` is stable (docs/api.md), `than` names the higher limit for ABOVE_HIGHER_LIMIT. */
+type Issue = { path: string; code: string; message: string; than?: string };
 type Row = Record<string, string | number | null>;
 
 /** The poisha settings an admin can edit: the field in the API's row → the system_settings key. */
@@ -99,13 +100,21 @@ async function editRule<T extends Row>(a: {
 export function feeIssues(type: RuleType, r: FeeRuleRow): Issue[] {
   const issues: Issue[] = [];
   if (r.agentCommissionBp > 0 && type !== 'CASH_OUT') {
-    issues.push({ path: 'after.agentCommissionBp', message: 'Only Cash Out has an agent commission' });
+    issues.push({
+      path: 'after.agentCommissionBp',
+      code: 'COMMISSION_NOT_CASH_OUT',
+      message: 'Only Cash Out has an agent commission',
+    });
   }
   if (r.agentCommissionBp > r.percentBp) {
-    issues.push({ path: 'after.agentCommissionBp', message: 'The commission must not be more than the fee percent' });
+    issues.push({
+      path: 'after.agentCommissionBp',
+      code: 'COMMISSION_ABOVE_FEE',
+      message: 'The commission must not be more than the fee percent',
+    });
   }
   if (BigInt(r.flatFee) > 0n && r.percentBp > 0) {
-    issues.push({ path: 'after.flatFee', message: 'Set a flat fee or a percent, not both' });
+    issues.push({ path: 'after.flatFee', code: 'FLAT_AND_PERCENT', message: 'Set a flat fee or a percent, not both' });
   }
   return issues;
 }
@@ -118,7 +127,7 @@ export function limitIssues(r: LimitRuleRow): Issue[] {
       fields.slice(i + 1).forEach((high) => {
         const [l, h] = [r[low], r[high]];
         if (l !== null && h !== null && BigInt(l) > BigInt(h)) {
-          issues.push({ path: `after.${low}`, message: `Must not be more than ${high}` });
+          issues.push({ path: `after.${low}`, code: 'ABOVE_HIGHER_LIMIT', than: high, message: `Must not be more than ${high}` });
         }
       }),
     );
@@ -192,7 +201,7 @@ export function updateSetting<F extends SettingField>(field: F, edit: RuleEdit<R
       await tx.$queryRaw`SELECT 1 FROM system_settings WHERE key = ${key} FOR UPDATE`;
       return { [field]: (await loadPoishaSetting(tx, key)).toString() } as Record<F, string>;
     },
-    issues: (r) => (BigInt(r[field]) > 0n ? [] : [{ path: `after.${field}`, message: 'Must be more than 0' }]),
+    issues: (r) => (BigInt(r[field]) > 0n ? [] : [{ path: `after.${field}`, code: 'NOT_POSITIVE', message: 'Must be more than 0' }]),
     write: (tx, r) => tx.systemSetting.update({ where: { key }, data: { value: r[field] } }),
     present: (row) => row,
     audit: { action: 'SETTING_UPDATED', targetType: 'setting', type: key },

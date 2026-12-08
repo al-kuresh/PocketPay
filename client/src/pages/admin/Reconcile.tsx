@@ -16,7 +16,7 @@ const MONEY = new Set(['cached', 'ledger', 'lastBalanceAfter', 'balanceAfter', '
 function Verdict({ ok, children }: { ok: boolean; children: string }) {
   const Icon = ok ? CircleCheck : CircleX
   return (
-    <span className={`inline-flex items-center gap-2 font-semibold ${ok ? 'text-success-dark' : 'text-danger'}`}>
+    <span className={`inline-flex shrink-0 items-center gap-2 font-semibold ${ok ? 'text-success-dark' : 'text-danger'}`}>
       <Icon aria-hidden className="size-5 shrink-0" />
       {children}
     </span>
@@ -28,8 +28,9 @@ function Check({ check }: { check: ReconcileCheck }) {
   const lang = useLanguage((s) => s.lang)
   return (
     <li className="flex flex-col gap-3 border-t border-border px-6 py-4 first:border-t-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <span className="text-base text-text">{t(`admin.reconcile.names.${check.name}`)}</span>
+      {/* Not flex-wrap: the verdict would sit beside a short name and under a long one. */}
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+        <span className="min-w-0 flex-1 text-base text-text">{t(`admin.reconcile.names.${check.name}`)}</span>
         <Verdict ok={check.ok}>{t(check.ok ? 'admin.reconcile.passed' : 'admin.reconcile.failed')}</Verdict>
       </div>
       {check.mismatches.map((m, i) => (

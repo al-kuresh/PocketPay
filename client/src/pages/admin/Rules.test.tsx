@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Rules } from '../../api/admin'
@@ -209,7 +209,7 @@ describe('Fees & limits', () => {
   })
 
   it('a 400 from the server marks the field it names, translated', async () => {
-    answers = [[400, apiError('VALIDATION_ERROR', [{ path: 'after.flatFee', message: 'Set a flat fee or a percent, not both' }])]]
+    answers = [[400, apiError('VALIDATION_ERROR', [{ path: 'after.flatFee', code: 'FLAT_AND_PERCENT', message: 'x' }])]]
     const { user } = await renderPage('/admin/rules')
     const fees = await form(feesName())
     await setField(user, fees, en.admin.rules.fields.percentBp, '1')
@@ -221,14 +221,73 @@ describe('Fees & limits', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('a limit order error from the server names the other field', async () => {
-    answers = [[400, apiError('VALIDATION_ERROR', [{ path: 'after.maxAmountDay', message: 'Must not be more than maxAmountMonth' }])]]
+  it('a field error follows a language switch (it is kept as a key, not as text)', async () => {
+    answers = [[400, apiError('VALIDATION_ERROR', [{ path: 'after.flatFee', code: 'FLAT_AND_PERCENT', message: 'x' }])]]
     const { user } = await renderPage('/admin/rules')
-    const limits = await form(limitsName())
-    await setField(user, limits, en.admin.rules.fields.maxAmountDay, '300000')
-    await saveWithReason(user, limits)
-    const expected = en.admin.rules.errors.notMoreThan.replace('{{field}}', en.admin.rules.fields.maxAmountMonth)
-    await waitFor(() => expect(field(limits, en.admin.rules.fields.maxAmountDay)).toHaveAccessibleDescription(expected))
+    const fees = await form(feesName())
+    await setField(user, fees, en.admin.rules.fields.percentBp, '1')
+    await saveWithReason(user, fees)
+    await waitFor(() => expect(field(fees, en.admin.rules.fields.flatFee)).toHaveAccessibleDescription(en.admin.rules.errors.flatOrPercent))
+
+    act(() => useLanguage.getState().setLang('bn'))
+    const bnFees = await form(feesName(bn as typeof en))
+    expect(field(bnFees, bn.admin.rules.fields.flatFee)).toHaveAccessibleDescription(bn.admin.rules.errors.flatOrPercent)
+  })
+
+  describe('each validation code shows its own text, whatever the message says', () => {
+    type Dict = typeof en
+    type Errors = Dict['admin']['rules']['errors']
+    // [code, the form, the field it names, the text it should show]
+    const cases: Array<[string, (d: Dict) => string, string, (e: Errors, d: Dict) => string, object?]> = [
+      ['NOT_POISHA', (d) => feesName(d), 'flatFee', (e) => e.money],
+      ['PERCENT_OUT_OF_RANGE', (d) => feesName(d), 'percentBp', (e) => e.percent],
+      ['COUNT_OUT_OF_RANGE', (d) => limitsName(d), 'maxCountDay', (e) => e.count],
+      ['COMMISSION_NOT_CASH_OUT', (d) => feesName(d, 'CASH_OUT'), 'agentCommissionBp', (e) => e.commissionOnlyCashOut],
+      ['COMMISSION_ABOVE_FEE', (d) => feesName(d, 'CASH_OUT'), 'agentCommissionBp', (e) => e.commissionAboveFee],
+      ['FLAT_AND_PERCENT', (d) => feesName(d), 'flatFee', (e) => e.flatOrPercent],
+      [
+        'ABOVE_HIGHER_LIMIT',
+        (d) => limitsName(d),
+        'maxAmountDay',
+        (e, d) => e.notMoreThan.replace('{{field}}', d.admin.rules.fields.maxAmountMonth),
+        { than: 'maxAmountMonth' },
+      ],
+      ['NOT_POSITIVE', (d) => d.admin.rules.capName, 'customerMaxBalance', (e) => e.aboveZero],
+    ]
+    const dicts: Array<['en' | 'bn', Dict]> = [['en', en], ['bn', bn as Dict]]
+
+    for (const [lang, dict] of dicts) {
+      it.each(cases)(`${lang}: %s`, async (code, formName, name, text, extra) => {
+        useLanguage.getState().setLang(lang)
+        // A reworded server message must change nothing: only the code is read.
+        answers = [[400, apiError('VALIDATION_ERROR', [{ path: `after.${name}`, code, message: 'Reworded by someone', ...extra }])]]
+        const { user } = await renderPage('/admin/rules')
+        const f = await form(formName(dict))
+        const input = field(f, dict.admin.rules.fields[name as keyof Dict['admin']['rules']['fields']])
+        await user.type(input, '1') // any change, so Save opens the dialog
+        await saveWithReason(user, f, dict)
+        await waitFor(() => expect(input).toHaveAccessibleDescription(text(dict.admin.rules.errors, dict)))
+      })
+    }
+
+    it('an unknown code, or the old English message with no code → the generic text', async () => {
+      answers = [
+        [400, apiError('VALIDATION_ERROR', [{ path: 'after.flatFee', code: 'SOMETHING_NEW', message: 'Set a flat fee or a percent, not both' }])],
+      ]
+      const { user } = await renderPage('/admin/rules')
+      const fees = await form(feesName())
+      await setField(user, fees, en.admin.rules.fields.flatFee, '6')
+      await saveWithReason(user, fees)
+      await waitFor(() => expect(field(fees, en.admin.rules.fields.flatFee)).toHaveAccessibleDescription(en.admin.rules.errors.invalid))
+
+      answers = [[400, apiError('VALIDATION_ERROR', [{ path: 'after.maxAmountDay', message: 'Must not be more than maxAmountMonth' }])]]
+      const limits = await form(limitsName())
+      await setField(user, limits, en.admin.rules.fields.maxAmountDay, '300000')
+      await saveWithReason(user, limits)
+      await waitFor(() =>
+        expect(field(limits, en.admin.rules.fields.maxAmountDay)).toHaveAccessibleDescription(en.admin.rules.errors.invalid),
+      )
+    })
   })
 
   it('the float top-up maximum: its own PUT with { floatTopupMax } before and after', async () => {

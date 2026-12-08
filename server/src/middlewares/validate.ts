@@ -7,7 +7,11 @@ const validationError = (error: ZodError) =>
     400,
     'VALIDATION_ERROR',
     'Invalid request',
-    error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    error.issues.map((i) => {
+      // A schema's own stable code (z.custom params), e.g. the rules' NOT_POISHA; see docs/api.md.
+      const code = i.code === 'custom' ? (i.params?.code as string | undefined) : undefined;
+      return { path: i.path.join('.'), message: i.message, ...(code && { code }) };
+    }),
   );
 
 /** Validate `req.body` against `schema`; on success replace it with the parsed (trimmed, typed) data. */

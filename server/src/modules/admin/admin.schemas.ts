@@ -69,13 +69,18 @@ export type KycReviewBody = z.infer<typeof kycReviewBody>;
 
 // Rules (GET /admin/rules, PUT /admin/rules/*). Rows as the API shows them: money as poisha digit
 // strings (normalised, so "0500" is "500"), basis points and counts as numbers, null = no limit.
-const POISHA_MESSAGE = 'Must be poisha as a digit string, e.g. "500" for ৳5';
-const poisha = z
-  .string({ error: POISHA_MESSAGE })
-  .regex(/^\d{1,15}$/, POISHA_MESSAGE)
-  .transform((s) => BigInt(s).toString());
-const bp = z.number().int().min(0).max(10_000);
-const count = z.number().int().min(0).max(2_147_483_647).nullable(); // Postgres INT
+// Each check's 400 issue carries a stable `code` (docs/api.md) that clients translate; never match the message.
+const coded = <T>(code: string, message: string, ok: (v: unknown) => boolean) =>
+  z.custom<T>(ok, { message, params: { code } });
+const wholeIn = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+const poisha = coded<string>('NOT_POISHA', 'Must be poisha as a digit string, e.g. "500" for ৳5', (v) =>
+  typeof v === 'string' ? /^\d{1,15}$/.test(v) : false,
+).transform((s) => BigInt(s).toString());
+const bp = coded<number>('PERCENT_OUT_OF_RANGE', 'Must be whole basis points from 0 to 10000', (v) => wholeIn(v, 10_000));
+// Postgres INT
+const count = coded<number>('COUNT_OUT_OF_RANGE', 'Must be a whole number from 0 to 2147483647', (v) =>
+  wholeIn(v, 2_147_483_647),
+).nullable();
 
 export const feeRuleRow = z.object({
   flatFee: poisha,

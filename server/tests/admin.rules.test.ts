@@ -183,37 +183,37 @@ describe('each PUT writes and audits before/after', () => {
 });
 
 describe('validation → 400 VALIDATION_ERROR naming the field, nothing written', () => {
-  const cases: Array<[string, string, object, object, string]> = [
-    // [name, path, before, after, the field in the error]
-    ['a negative flat fee', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, flatFee: '-1' }, 'after.flatFee'],
-    ['a flat fee with decimals', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, flatFee: '5.00' }, 'after.flatFee'],
-    ['a flat fee as a number', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, flatFee: 500 }, 'after.flatFee'],
-    ['percentBp above 10000', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, percentBp: 10001 }, 'after.percentBp'],
-    ['a negative percentBp', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, percentBp: -1 }, 'after.percentBp'],
-    ['a fractional percentBp', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, percentBp: 1.5 }, 'after.percentBp'],
-    ['a negative minAmountForFee', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, minAmountForFee: '-100' }, 'after.minAmountForFee'],
-    ['a commission on a flow that is not Cash Out', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, agentCommissionBp: 10 }, 'after.agentCommissionBp'],
-    ['a commission above the fee', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, agentCommissionBp: 186 }, 'after.agentCommissionBp'],
-    ['a flat fee and a percent both set', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, flatFee: '500' }, 'after.flatFee'],
-    ['a min above the max per transaction', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, minAmount: '5000001' }, 'after.minAmount'],
-    ['a max per transaction above the daily max', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxPerTxn: '5000001' }, 'after.maxPerTxn'],
-    ['a daily max above the monthly', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxAmountDay: '30000001', maxPerTxn: null }, 'after.maxAmountDay'],
-    ['a min above the daily max, with no max per transaction', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxPerTxn: null, minAmount: '5000001' }, 'after.minAmount'],
-    ['a daily count above the monthly', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxCountDay: 251 }, 'after.maxCountDay'],
-    ['a negative count', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxCountDay: -1 }, 'after.maxCountDay'],
-    ['a negative min', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, minAmount: '-1' }, 'after.minAmount'],
-    ['a cap of 0', 'settings/customer-max-balance', CAP, { customerMaxBalance: '0' }, 'after.customerMaxBalance'],
-    ['a negative cap', 'settings/customer-max-balance', CAP, { customerMaxBalance: '-5' }, 'after.customerMaxBalance'],
+  const cases: Array<[string, string, object, object, string, string]> = [
+    // [name, path, before, after, the field in the error, its stable code (docs/api.md)]
+    ['a negative flat fee', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, flatFee: '-1' }, 'after.flatFee', 'NOT_POISHA'],
+    ['a flat fee with decimals', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, flatFee: '5.00' }, 'after.flatFee', 'NOT_POISHA'],
+    ['a flat fee as a number', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, flatFee: 500 }, 'after.flatFee', 'NOT_POISHA'],
+    ['percentBp above 10000', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, percentBp: 10001 }, 'after.percentBp', 'PERCENT_OUT_OF_RANGE'],
+    ['a negative percentBp', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, percentBp: -1 }, 'after.percentBp', 'PERCENT_OUT_OF_RANGE'],
+    ['a fractional percentBp', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, percentBp: 1.5 }, 'after.percentBp', 'PERCENT_OUT_OF_RANGE'],
+    ['a negative minAmountForFee', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, minAmountForFee: '-100' }, 'after.minAmountForFee', 'NOT_POISHA'],
+    ['a commission on a flow that is not Cash Out', 'fees/SEND_MONEY', SEND_FEE, { ...SEND_FEE, agentCommissionBp: 10 }, 'after.agentCommissionBp', 'COMMISSION_NOT_CASH_OUT'],
+    ['a commission above the fee', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, agentCommissionBp: 186 }, 'after.agentCommissionBp', 'COMMISSION_ABOVE_FEE'],
+    ['a flat fee and a percent both set', 'fees/CASH_OUT', CASH_OUT_FEE, { ...CASH_OUT_FEE, flatFee: '500' }, 'after.flatFee', 'FLAT_AND_PERCENT'],
+    ['a min above the max per transaction', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, minAmount: '5000001' }, 'after.minAmount', 'ABOVE_HIGHER_LIMIT'],
+    ['a max per transaction above the daily max', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxPerTxn: '5000001' }, 'after.maxPerTxn', 'ABOVE_HIGHER_LIMIT'],
+    ['a daily max above the monthly', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxAmountDay: '30000001', maxPerTxn: null }, 'after.maxAmountDay', 'ABOVE_HIGHER_LIMIT'],
+    ['a min above the daily max, with no max per transaction', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxPerTxn: null, minAmount: '5000001' }, 'after.minAmount', 'ABOVE_HIGHER_LIMIT'],
+    ['a daily count above the monthly', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxCountDay: 251 }, 'after.maxCountDay', 'ABOVE_HIGHER_LIMIT'],
+    ['a negative count', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, maxCountDay: -1 }, 'after.maxCountDay', 'COUNT_OUT_OF_RANGE'],
+    ['a negative min', 'limits/SEND_MONEY', SEND_LIMIT, { ...SEND_LIMIT, minAmount: '-1' }, 'after.minAmount', 'NOT_POISHA'],
+    ['a cap of 0', 'settings/customer-max-balance', CAP, { customerMaxBalance: '0' }, 'after.customerMaxBalance', 'NOT_POSITIVE'],
+    ['a negative cap', 'settings/customer-max-balance', CAP, { customerMaxBalance: '-5' }, 'after.customerMaxBalance', 'NOT_POISHA'],
   ];
 
-  it.each(cases)('%s', async (_name, path, before, after, field) => {
+  it.each(cases)('%s', async (_name, path, before, after, field, code) => {
     const fee = await sendFeeRow();
     const limit = await sendLimitRow();
     const res = await put(path, { before, after, reason: REASON });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
-    expect(res.body.error.details.map((d: { path: string }) => d.path)).toContain(field);
+    expect(res.body.error.details).toContainEqual(expect.objectContaining({ path: field, code }));
     expect(await sendFeeRow()).toEqual(fee);
     expect(await sendLimitRow()).toEqual(limit);
     expect((await prisma.feeRule.findUniqueOrThrow({ where: { type: 'CASH_OUT' } })).percentBp).toBe(185);
@@ -221,6 +221,17 @@ describe('validation → 400 VALIDATION_ERROR naming the field, nothing written'
       '50000000',
     );
     expect(await audits()).toHaveLength(0);
+  });
+
+  it('a limit above a higher one names that one in `than`', async () => {
+    const after = { ...SEND_LIMIT, maxCountDay: 251 };
+    const res = await put('limits/SEND_MONEY', { before: SEND_LIMIT, after, reason: REASON });
+    expect(res.body.error.details).toContainEqual({
+      path: 'after.maxCountDay',
+      code: 'ABOVE_HIGHER_LIMIT',
+      than: 'maxCountMonth',
+      message: 'Must not be more than maxCountMonth',
+    });
   });
 
   it('a reason under 5 or over 200 characters, or none → 400', async () => {

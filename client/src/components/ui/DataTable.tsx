@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useIsDesktop } from '../../lib/media'
+import { type Breakpoint, useIsDesktop } from '../../lib/media'
 
 export interface Column<T> {
   /** Already translated. */
@@ -17,14 +17,16 @@ interface DataTableProps<T> {
   rows: T[]
   rowKey(row: T): string
   columns: Array<Column<T>>
+  /** Where the cards become a table: `lg` (default), or `xl` for a table too wide for 1024px. */
+  tableFrom?: Breakpoint
 }
 
 /**
  * The admin lists (TASTE.md, Admin panel): from lg a table with a sticky header; below lg one card per row, the
  * first column as the card's title and the others as label: value lines.
  */
-export function DataTable<T>({ caption, rows, rowKey, columns }: DataTableProps<T>) {
-  const desktop = useIsDesktop()
+export function DataTable<T>({ caption, rows, rowKey, columns, tableFrom = 'lg' }: DataTableProps<T>) {
+  const desktop = useIsDesktop(tableFrom)
   if (desktop) {
     return (
       <div className="rounded-3xl border border-border bg-surface">

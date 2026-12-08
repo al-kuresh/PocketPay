@@ -670,6 +670,9 @@ the action and the reason, never an NID, an image, a URL, a PIN or a token. KYC 
 | `USER_FROZEN` / `USER_UNFROZEN` | `{ userId, reason }` |
 | `USER_UNLOCKED` | `{ userId }` |
 | `KYC_RESUBMITTED` (by the user) | `{ submissionId, autoApproved }` |
+| `FLOAT_TOPPED_UP` | `{ agentId, trxId, amount }` (after the commit; never on a replay) |
+| `FEE_RULE_UPDATED` / `LIMIT_RULE_UPDATED` / `SETTING_UPDATED` | `{ type, before, after, reason }` (only when something changed) |
+| `RECONCILE_RUN` | `{ ok }` |
 
 ### `GET /admin/kyc`
 
@@ -1034,8 +1037,28 @@ change applies to any request that hasn't taken them yet.
 
 | Error | When |
 |---|---|
-| `400 VALIDATION_ERROR` | `[{ path, message }]` with `path` such as `after.percentBp`: money not a poisha digit string (≥ 0); `percentBp` or `agentCommissionBp` not an integer 0–10000; a commission on a flow other than `CASH_OUT`, or above `percentBp`; `flatFee` and `percentBp` both set; for limits, where both are set, `minAmount ≤ maxPerTxn ≤ maxAmountDay ≤ maxAmountMonth` and `maxCountDay ≤ maxCountMonth` (counts are integers ≥ 0); a setting that isn't > 0; an unknown or `FLOAT_TOPUP` type; a bad reason |
+| `400 VALIDATION_ERROR` | `[{ path, code, message }]` with `path` such as `after.percentBp` and one of the rules validation codes below; also an unknown or `FLOAT_TOPUP` type, or a bad reason (those issues have no `code`) |
 | `409 RULE_CHANGED` | the row isn't `before` any more; `details.current` is the row now |
+
+**Rules validation codes.** Each issue of a rules `400` carries a stable `code`; the client
+translates the code and never reads `message`, which is English for developers and may be
+reworded. An issue without a code, or with a code the client doesn't know, shows a generic "check
+this value".
+
+| `code` | Fields | When |
+|---|---|---|
+| `NOT_POISHA` | any money field | not a poisha digit string (1–15 digits): `"-5"`, `"5.00"`, `500` |
+| `PERCENT_OUT_OF_RANGE` | `percentBp`, `agentCommissionBp` | not a whole number from 0 to 10000 |
+| `COUNT_OUT_OF_RANGE` | `maxCountDay`, `maxCountMonth` | not `null` or a whole number from 0 to 2147483647 |
+| `COMMISSION_NOT_CASH_OUT` | `agentCommissionBp` | above 0 on a flow other than `CASH_OUT` |
+| `COMMISSION_ABOVE_FEE` | `agentCommissionBp` | above `percentBp` |
+| `FLAT_AND_PERCENT` | `flatFee` | `flatFee` and `percentBp` both above 0 |
+| `ABOVE_HIGHER_LIMIT` | a limit field | above a higher limit that is also set (`minAmount ≤ maxPerTxn ≤ maxAmountDay ≤ maxAmountMonth`, `maxCountDay ≤ maxCountMonth`); the issue's `than` names that field |
+| `NOT_POSITIVE` | `customerMaxBalance`, `floatTopupMax` | 0 |
+
+```json
+{ "path": "after.maxCountDay", "code": "ABOVE_HIGHER_LIMIT", "than": "maxCountMonth", "message": "Must not be more than maxCountMonth" }
+```
 
 ### `POST /admin/agents/:id/float`
 
@@ -1187,7 +1210,7 @@ Every code the auth endpoints return:
 
 | Code | HTTP | Details | Retry? |
 |---|---|---|---|
-| `VALIDATION_ERROR` | 400 | `[{ path, message }]`, or `{ field, reason }` for a malformed upload | fix the input |
+| `VALIDATION_ERROR` | 400 | `[{ path, message }]` (the rules PUTs add a `code`: see the rules validation codes), or `{ field, reason }` for a malformed upload | fix the input |
 | `PHONE_TAKEN` | 409 | | no: log in instead |
 | `NID_TAKEN` | 409 | | no |
 | `OTP_COOLDOWN` | 429 | `{ retryAfterSeconds }` | after the wait |
@@ -1252,7 +1275,8 @@ Admin, file and KYC codes (`/admin/*`, `/files/private/*` and `/kyc/*`). `FORBID
 | `NOT_AN_AGENT` | 422 | | no: float goes only to an agent account |
 
 A float top-up can also return the money codes `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`,
-`INVALID_PIN`, `ACCOUNT_LOCKED`, `AMOUNT_BELOW_MINIMUM` and `AMOUNT_ABOVE_MAXIMUM`.
+`INVALID_PIN`, `ACCOUNT_LOCKED`, `AMOUNT_BELOW_MINIMUM` and `AMOUNT_ABOVE_MAXIMUM`. `GET /admin/transactions/:trxId`
+returns the money code `TRANSACTION_NOT_FOUND` for an unknown trxId.
 
 Every `/admin/*` response, errors included, is sent with `Cache-Control: no-store`.
 

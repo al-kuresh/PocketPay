@@ -37,6 +37,22 @@ describe('DataTable', () => {
     expect(within(cards[0]).getByText('Phone')).toBeInTheDocument()
     expect(within(cards[0]).getByText('01800000006')).toBeInTheDocument()
   })
+
+  it('tableFrom="xl": cards from lg to xl (a wide table that does not fit 1024px), a table from xl', () => {
+    setScreen('laptop')
+    const { unmount } = render(<DataTable caption="People" rows={rows} rowKey={(r) => r.id} columns={columns} tableFrom="xl" />)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'People' })).toBeInTheDocument()
+    unmount()
+
+    render(<DataTable caption="People" rows={rows} rowKey={(r) => r.id} columns={columns} />)
+    expect(screen.getByRole('table', { name: 'People' })).toBeInTheDocument() // the default stays lg
+    vi.unstubAllGlobals()
+
+    setScreen('desktop')
+    render(<DataTable caption="Wide" rows={rows} rowKey={(r) => r.id} columns={columns} tableFrom="xl" />)
+    expect(screen.getByRole('table', { name: 'Wide' })).toBeInTheDocument()
+  })
 })
 
 /** A button that opens a ConfirmDialog with a reason, as the admin pages use it. */

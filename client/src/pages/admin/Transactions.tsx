@@ -96,6 +96,7 @@ export function Transactions() {
             caption={t('admin.nav.transactions')}
             rows={items}
             rowKey={(tx) => tx.trxId}
+            tableFrom="xl" // 8 columns: 850px of table in the 705px card at 1024
             columns={[
               {
                 header: t('admin.tx.trxId'),
