@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { env } from '../src/config/env';
 import { LocalStorage } from '../src/lib/storage/local';
+import { AppError } from '../src/utils/AppError';
 import { MemoryStorage } from '../src/lib/storage/memory';
 
 const SECRET = 'files-test-secret-that-is-at-least-32-characters';
@@ -199,5 +200,28 @@ describe('GET /api/v1/files/private/*key', () => {
     );
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('LocalStorage.readSigned', () => {
+  it.each([
+    ['a folder where the file should be (EISDIR)', 'EISDIR', (file: string) => mkdir(file, { recursive: true })],
+    ['an unreadable file (EACCES)', 'EACCES', async (file: string) => {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, BYTES, { mode: 0o000 });
+    }],
+  ])('%s → an error with the code, not a 404, and no storage key or path in it', async (_, code, make) => {
+    const key = kycKey();
+    await make(path.join(root, 'private', key));
+    const p = parts(await storage.signedUrl(key, 300));
+
+    const err = await storage.readSigned(key, p.exp, p.sig).catch((e: unknown) => e);
+
+    expect(err).not.toBeInstanceOf(AppError);
+    expect((err as Error).message).toContain(code);
+    // The error is logged whole (pino serializes every property): the key is the user's KYC object.
+    const logged = JSON.stringify({ ...(err as object), message: (err as Error).message, cause: (err as Error).cause });
+    expect(logged).not.toContain(key.split('/')[1]);
+    expect(logged).not.toContain(root);
   });
 });

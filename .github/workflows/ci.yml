@@ -57,7 +57,19 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # The whole suite, with the coverage minimums in vitest.config.ts (docs/design.md §12).
+      - run: npm run test:coverage
+      # The table in the job summary and the HTML report as an artifact, also when a minimum fails.
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f coverage/coverage.txt ] || exit 0
+          { echo '### Server coverage'; echo '```'; cat coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: server-coverage
+          path: server/coverage/
 
   client:
     runs-on: ubuntu-latest
@@ -77,8 +89,20 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       # CI=true here, so vitest uses its default worker count (client/vite.config.ts caps it at 3 locally).
-      - run: npm test
+      # The whole suite, with the coverage minimums in vite.config.ts (docs/design.md §12).
+      - run: npm run test:coverage
       - run: npm run build
+      # The table in the job summary and the HTML report as an artifact, also when a minimum fails.
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f coverage/coverage.txt ] || exit 0
+          { echo '### Client coverage'; echo '```'; cat coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: client-coverage
+          path: client/coverage/
 
   tokens:
     runs-on: ubuntu-latest

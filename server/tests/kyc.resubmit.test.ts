@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
@@ -6,6 +7,7 @@ import type { Role, UserStatus } from '../src/generated/prisma/enums';
 import { logger } from '../src/lib/logger';
 import { prisma } from '../src/lib/prisma';
 import { MemoryStorage } from '../src/lib/storage/memory';
+import { signAccessToken } from '../src/modules/auth/tokens';
 import { createActor } from './helpers/actors';
 import { resetDb } from './helpers/db';
 import { isWebp, testJpeg } from './helpers/images';
@@ -230,6 +232,14 @@ describe('POST /kyc/resubmit', () => {
     expect(res.body.error).toMatchObject({ code: 'MISSING_FILE', details: { field: 'selfie' } });
   });
 
+  it('a valid token for a user that no longer exists → 401, nothing stored', async () => {
+    const res = await resubmit(signAccessToken({ userId: randomUUID(), role: 'CUSTOMER' }));
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('UNAUTHENTICATED');
+    expect(storage.objects.size).toBe(0);
+  });
+
   it('no token → 401 before the upload is read', async () => {
     expect((await resubmit(null)).status).toBe(401);
   });
@@ -244,6 +254,28 @@ describe('POST /kyc/resubmit', () => {
       await prisma.$executeRaw`ALTER TABLE kyc_submissions DROP CONSTRAINT test_block_insert`;
     }
     expect(await snapshot(u.id)).toEqual(before);
+  });
+
+  it('the old profile photo fails to delete → still 201, one warning with no storage key or user data', async () => {
+    const u = await rejectedUser();
+    const del = storage.delete.bind(storage);
+    storage.delete = async (key, access) => {
+      if (key === u.photoKey) throw new Error(`storage down: ${key}`);
+      await del(key, access);
+    };
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      const res = await resubmit(u.token);
+      expect(res.status).toBe(201);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const secret of ['profile/', u.id, u.user.nidNumber, u.user.phone]) {
+        expect(logged).not.toContain(secret);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+    expect(storage.objects.has(u.photoKey)).toBe(true); // the orphan is left, not the request failed
   });
 
   it('a failed upload → 502, the other uploads deleted, and no storage key or user data in the logs', async () => {

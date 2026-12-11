@@ -208,6 +208,19 @@ describe('Fees & limits', () => {
     expect(puts[1].body.after).toMatchObject({ flatFee: '1000' })
   })
 
+  it('any other failure (429) → its message in the dialog, which stays open with the reason; nothing saved', async () => {
+    answers = [[429, apiError('RATE_LIMITED')]]
+    const { user } = await renderPage('/admin/rules')
+    const fees = await form(feesName())
+    await setField(user, fees, en.admin.rules.fields.flatFee, '10')
+    await saveWithReason(user, fees)
+    const d = screen.getByRole('dialog')
+    expect(await within(d).findByRole('alert')).toHaveTextContent(en.errors.RATE_LIMITED)
+    expect(within(d).getByLabelText(en.admin.reason.label)).toHaveValue(REASON)
+    expect(screen.queryByText(en.admin.rules.saved)).not.toBeInTheDocument()
+    expect(field(fees, en.admin.rules.fields.flatFee)).toHaveValue('10')
+  })
+
   it('a 400 from the server marks the field it names, translated', async () => {
     answers = [[400, apiError('VALIDATION_ERROR', [{ path: 'after.flatFee', code: 'FLAT_AND_PERCENT', message: 'x' }])]]
     const { user } = await renderPage('/admin/rules')

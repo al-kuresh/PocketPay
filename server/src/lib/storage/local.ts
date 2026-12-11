@@ -81,8 +81,12 @@ export class LocalStorage implements StorageProvider {
     try {
       return await readFile(file);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw notFound();
-      throw err;
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === 'ENOENT') throw notFound();
+      // Not the fs error itself, nor as `cause` (the error is logged whole): its path, and for some
+      // codes its message, holds the storage key.
+      // eslint-disable-next-line preserve-caught-error
+      throw new Error(`Private file read failed (${code})`);
     }
   }
 }

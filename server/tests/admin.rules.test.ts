@@ -252,6 +252,30 @@ describe('validation → 400 VALIDATION_ERROR naming the field, nothing written'
   });
 });
 
+describe('a rule row missing (seed not run) → 500, nothing written', () => {
+  it('PUT /fees/:type', async () => {
+    await prisma.feeRule.delete({ where: { type: 'SEND_MONEY' } });
+
+    const res = await put('fees/SEND_MONEY', { before: SEND_FEE, after: FREE, reason: REASON });
+
+    expect(res.status).toBe(500);
+    expect(res.body.error.message).toBe('fee_rules SEND_MONEY has no row: run the seed');
+    expect(await prisma.feeRule.count({ where: { type: 'SEND_MONEY' } })).toBe(0);
+    expect(await audits()).toHaveLength(0);
+  });
+
+  it('PUT /limits/:type', async () => {
+    await prisma.limitRule.delete({ where: { type: 'SEND_MONEY' } });
+
+    const res = await put('limits/SEND_MONEY', { before: SEND_LIMIT, after: SEND_LIMIT, reason: REASON });
+
+    expect(res.status).toBe(500);
+    expect(res.body.error.message).toBe('limit_rules SEND_MONEY has no row: run the seed');
+    expect(await prisma.limitRule.count({ where: { type: 'SEND_MONEY' } })).toBe(0);
+    expect(await audits()).toHaveLength(0);
+  });
+});
+
 describe('concurrent edits: nothing is silently overwritten', () => {
   it('a stale before → 409 RULE_CHANGED with the current row; nothing written', async () => {
     await prisma.feeRule.update({ where: { type: 'SEND_MONEY' }, data: { flatFee: 700n } });

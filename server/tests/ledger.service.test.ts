@@ -192,6 +192,17 @@ describe('postTransaction', () => {
         },
         /must be debited/,
       ],
+      [
+        'the to wallet debited (a third wallet takes the credit)',
+        {
+          postings: [
+            { walletId: a, amount: -100n },
+            { walletId: b, amount: -50n },
+            { walletId: c, amount: 150n },
+          ],
+        },
+        /must be credited/,
+      ],
       ['the same wallet as from and to', { toWalletId: a }, /different wallets/],
       ['a zero amount', { amount: 0n }, /amount must be > 0/],
       ['a negative fee', { fee: -1n }, /fee must be >= 0/],

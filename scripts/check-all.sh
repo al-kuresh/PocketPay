@@ -4,11 +4,12 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
+# The test steps run the whole suite with the coverage minimums, as CI does (docs/design.md §12).
 STEPS=(
-  "server|npm test"
+  "server|npm run test:coverage"
   "server|npm run lint"
   "server|npm run typecheck"
-  "client|npm test"
+  "client|npm run test:coverage"
   "client|npm run lint"
   "client|npm run typecheck"
   "client|npm run build"

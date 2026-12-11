@@ -32,12 +32,12 @@ run() { # $1: the call that fails. Sets $code and $calls.
 
 run "none"
 [ "$code" = 0 ] || { echo "FAIL: all steps pass, but the exit code is $code"; fail=1; }
-[ "$calls" = "server test|server run lint|server run typecheck|client test|client run lint|client run typecheck|client run build|node design/check-tokens.mjs" ] ||
+[ "$calls" = "server run test:coverage|server run lint|server run typecheck|client run test:coverage|client run lint|client run typecheck|client run build|node design/check-tokens.mjs" ] ||
   { echo "FAIL: wrong order: $calls"; fail=1; }
 
 run "server run lint"
 [ "$code" != 0 ] || { echo "FAIL: a failing step exited 0"; fail=1; }
-[ "$calls" = "server test|server run lint" ] || { echo "FAIL: didn't stop at the first failure: $calls"; fail=1; }
+[ "$calls" = "server run test:coverage|server run lint" ] || { echo "FAIL: didn't stop at the first failure: $calls"; fail=1; }
 
 run "node design/check-tokens.mjs"
 [ "$code" != 0 ] || { echo "FAIL: a failing last step exited 0"; fail=1; }
