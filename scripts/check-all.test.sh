@@ -32,7 +32,7 @@ run() { # $1: the call that fails. Sets $code and $calls.
 
 run "none"
 [ "$code" = 0 ] || { echo "FAIL: all steps pass, but the exit code is $code"; fail=1; }
-[ "$calls" = "server run test:coverage|server run lint|server run typecheck|client run test:coverage|client run lint|client run typecheck|client run build|node design/check-tokens.mjs" ] ||
+[ "$calls" = "server run test:coverage|server run lint|server run typecheck|client run test:coverage|client run lint|client run typecheck|client run build|node design/check-tokens.mjs|e2e run test:unit|e2e run lint|e2e run typecheck|e2e test" ] ||
   { echo "FAIL: wrong order: $calls"; fail=1; }
 
 run "server run lint"
@@ -40,6 +40,11 @@ run "server run lint"
 [ "$calls" = "server run test:coverage|server run lint" ] || { echo "FAIL: didn't stop at the first failure: $calls"; fail=1; }
 
 run "node design/check-tokens.mjs"
-[ "$code" != 0 ] || { echo "FAIL: a failing last step exited 0"; fail=1; }
+[ "$code" != 0 ] || { echo "FAIL: a failing tokens step exited 0"; fail=1; }
+case "$calls" in *e2e*) echo "FAIL: e2e ran after the tokens check failed: $calls"; fail=1 ;; esac
+
+# The browser suite is the slowest step, so it is the last.
+run "e2e test"
+[ "$code" != 0 ] || { echo "FAIL: a failing last step (e2e) exited 0"; fail=1; }
 
 [ "$fail" = 0 ] && echo "check-all self-check: PASS" || exit 1

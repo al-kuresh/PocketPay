@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorHandler } from '../../src/middlewares/errorHandler';
 import { createLimiter } from '../../src/middlewares/rateLimit';
 
@@ -24,5 +24,40 @@ describe('createLimiter', () => {
     // draft-8 standard headers: RateLimit-Policy + RateLimit; no legacy X-RateLimit-*.
     expect(limited.headers['ratelimit-policy']).toBeDefined();
     expect(limited.headers['x-ratelimit-limit']).toBeUndefined();
+  });
+});
+
+// The real login and OTP limiters, loaded with NODE_ENV=development (in test every limiter is skipped).
+// env.ts reads process.env when it loads, so each case stubs it and imports fresh copies.
+async function policies(relaxed: string) {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('E2E_RELAXED_LIMITS', relaxed);
+  vi.resetModules();
+  const { loginLimiter, otpLimiter } = await import('../../src/middlewares/rateLimit');
+  const app = express();
+  app.get('/login', loginLimiter, (_req, res) => void res.json({ success: true }));
+  app.get('/otp', otpLimiter, (_req, res) => void res.json({ success: true }));
+  // draft-8: RateLimit-Policy: "<name>"; q=<limit>; w=<window s>; pk=<partition key>
+  return {
+    login: (await request(app).get('/login')).headers['ratelimit-policy'],
+    otp: (await request(app).get('/otp')).headers['ratelimit-policy'],
+  };
+}
+
+describe('the login and OTP limits', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('are 10 logins and 5 OTPs per 15 minutes when E2E_RELAXED_LIMITS is off', async () => {
+    const p = await policies('false');
+    expect(p.login).toMatch(/; q=10; w=900;/);
+    expect(p.otp).toMatch(/; q=5; w=900;/);
+  });
+
+  it('are raised to 1000 each when E2E_RELAXED_LIMITS is on (e2e only)', async () => {
+    const p = await policies('true');
+    expect(p.login).toMatch(/; q=1000; w=900;/);
+    expect(p.otp).toMatch(/; q=1000; w=900;/);
   });
 });

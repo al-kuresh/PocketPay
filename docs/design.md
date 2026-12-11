@@ -268,6 +268,7 @@ PocketPay/
 │   ├── tests/                   # integration tests (Vitest + Supertest)
 │   ├── Dockerfile
 │   └── package.json
+├── e2e/                         # Playwright end-to-end tests (own package.json; README.md)
 ├── docs/
 │   ├── design.md                # this file
 │   ├── api.md                   # endpoint reference
@@ -280,7 +281,7 @@ PocketPay/
 └── README.md
 ```
 
-`client/` and `server/` each have their own `package.json`. That's simple to understand, and each can be deployed on its own.
+`client/`, `server/` and `e2e/` each have their own `package.json`. That's simple to understand, and each can be deployed on its own.
 
 ### 7.3 Main libraries
 (Use the latest stable versions at setup time.)
@@ -497,6 +498,7 @@ The 4 money POSTs require an `Idempotency-Key` header (a UUID): `201` for a new 
   - `helmet` headers.
   - Strict CORS (only the frontend origin).
   - Rate limits on auth and money endpoints. Money POSTs, preview and the receiver lookup are limited **per user**, each with its own budget (money POSTs 30 a minute, shared by the four; preview 60; lookup 30; they run after `requireAuth`), which is safe behind CGNAT. Login and OTP run before anyone is known, so they stay per IP.
+  - **`E2E_RELAXED_LIMITS` (end-to-end tests only):** `true` raises the login and OTP limits from 10 and 5 to 1000 per 15 minutes per IP, because the browser suite logs in through the UI once per test, from one IP (§12). Off by default; `config/env.ts` refuses to start with it unless `NODE_ENV` is explicitly `development` or `test` (fail closed: an unset `NODE_ENV` defaults to development, so a production deploy that forgets it is refused too). Every other limit is unchanged. Only the e2e API sets it (`e2e/config.ts`); it is not in `.env.example`.
   - Request body size limit.
   - Zod validation on every input.
   - Prisma parameterised queries (no SQL injection).
@@ -638,6 +640,14 @@ The approved direction is the canvas "PocketPay redesign: Kantha direction" (scr
   - idempotent retry returns the same transaction
   - **concurrency test:** fire 20 parallel transfers from one wallet, then check the balance is never negative and reconciliation passes
 - **Image storage has three drivers:** tests inject a `MemoryStorage` (nothing leaves the process), local dev uses `LocalStorage` (`STORAGE_DRIVER=local`, files under `server/uploads/`, git-ignored), and production uses Cloudinary (`STORAGE_DRIVER=cloudinary`).
+
+**End-to-end tests** (`e2e/`, Playwright, Chromium only). Its own package (`@playwright/test` only; it borrows the server's `tsc`, `pg` and `tsx` and the client's `oxlint`). `npm test` in `e2e/` resets the e2e database, then runs Playwright, which starts its own API (port 4100) and Vite (port 5273, its `/api` proxy pointed there by `API_PROXY_TARGET`), so the dev servers on 4000/5173 can stay up. Two projects: **phone** (390×844, touch, mobile) and **desktop** (1280×800); one worker locally (the laptop has 7.1 GB), the default on CI.
+- **Its own database, disposable:** `pocketpay_e2e` on the Docker Postgres. `e2e/scripts/db.ts` drops and re-creates it through the `postgres` maintenance database, runs `prisma migrate deploy`, then the seed. It refuses any name that isn't lowercase `[a-z0-9_]`, at most 63 characters, ending in `_e2e` (so never `pocketpay` or `pocketpay_test`), and any URL but a plain `postgres://`/`postgresql://` one with no query string (pg would take the database from `?db=` on a `socket:` URL), with a unit test; it never runs `prisma migrate reset`.
+- **Never `server/.env`:** the API, the migrations and the seed get an environment built from scratch (`e2e/config.ts`: only `PATH` and `HOME` from the shell), with throwaway `JWT_SECRET` and `FILE_URL_SECRET` made per run, `STORAGE_DRIVER=local`, `NODE_ENV=development` (so the rate limits are on) and `E2E_RELAXED_LIMITS=true` (§10). `DOTENV_PATH` names a missing file, so `dotenv/config` loads nothing. The API and the seed run in `e2e/.run/` (git-ignored, emptied on every reset; with the server's own tsconfig), so their `uploads/` is there, not in `server/uploads/`.
+- **Sessions:** each test that needs a logged-in user logs in through the form and saves its own storage state (`test.use({ as: 'rahim' })`). One state shared by several tests would not survive: the refresh cookie rotates on every page load and an old one presented again ends the session (§10).
+- **Helpers:** `holdToSend(page)` presses the hold button past `HOLD_MS`, read from `HoldToSendButton.tsx`; `adminApi()` is the API as the demo admin, for setup and checks.
+- **After every run** a global teardown calls `POST /admin/reconcile`; the run fails unless the ledger reconciles.
+- `scripts/check-all.sh` runs the e2e steps last (`test:unit`, lint, typecheck, `npm test`). CI does not run them yet.
 
 **CI** (GitHub Actions, on every push and PR): install → lint → typecheck → test with coverage (with a Postgres service container) → build client.
 

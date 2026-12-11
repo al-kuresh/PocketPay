@@ -2,6 +2,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vitest/config'
 
+// The dev API. The e2e suite sets API_PROXY_TARGET to its own server; '' (unset) means the default.
+const api = process.env.API_PROXY_TARGET || 'http://localhost:4000'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -9,8 +12,8 @@ export default defineConfig({
     port: 5173,
     // Dev only: forward /api and /uploads to the Express server so the browser sees one origin (no CORS, cookies just work).
     proxy: {
-      '/api': 'http://localhost:4000',
-      '/uploads': 'http://localhost:4000',
+      '/api': api,
+      '/uploads': api,
     },
     // The i18n test checks error codes against docs/api.md. Allow docs/ only: '..' would expose server/.env.
     fs: { allow: ['.', '../docs'] },

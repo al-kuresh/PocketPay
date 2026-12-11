@@ -38,3 +38,25 @@ it('every coverage threshold glob matches at least one source file', async () =>
     expect(sources, glob).not.toHaveLength(0)
   }
 })
+
+// The e2e suite runs its own API on another port (e2e/playwright.config.ts) beside the dev one on :4000.
+async function proxyWith(target: string) {
+  vi.stubEnv('API_PROXY_TARGET', target)
+  vi.resetModules()
+  const { default: config } = await import('./vite.config.ts')
+  return config.server?.proxy
+}
+
+describe('the dev server proxy', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('forwards /api and /uploads to the dev API on :4000 by default', async () => {
+    expect(await proxyWith('')).toEqual({ '/api': 'http://localhost:4000', '/uploads': 'http://localhost:4000' })
+  })
+
+  it('forwards them to API_PROXY_TARGET when it is set', async () => {
+    expect(await proxyWith('http://localhost:4100')).toEqual({ '/api': 'http://localhost:4100', '/uploads': 'http://localhost:4100' })
+  })
+})

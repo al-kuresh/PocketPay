@@ -20,7 +20,7 @@ _Coming in Phase 11._
 **Frontend:** React · Vite · TypeScript · Tailwind CSS · React Router · TanStack Query · Zustand · i18next (English + Bangla)
 **Backend:** Node.js · Express · TypeScript · Zod
 **Database:** PostgreSQL · Prisma
-**Tooling:** Docker · GitHub Actions · Vitest · ESLint · Prettier
+**Tooling:** Docker · GitHub Actions · Vitest · Playwright · ESLint · Prettier
 
 ## Documentation
 - [Design document](docs/design.md)
@@ -72,6 +72,11 @@ _Coming in Phase 11._
    ```
 7. Open <http://localhost:5173>. You should see the login page; tap a **Try the demo** button
    (for example **Customer (Rahim)**) to log in to a [demo account](#demo-accounts).
+
+### Run the checks
+`scripts/check-all.sh` runs every check one at a time (server and client tests with coverage, lint,
+typecheck, build, design tokens), and last the browser tests in `e2e/`, which use their own
+database (`pocketpay_e2e`) and ports (4100, 5273). See [e2e/README.md](e2e/README.md).
 
 ### Use it on a phone
 The app is designed for a phone. To try it on yours (on the same Wi-Fi as the computer):

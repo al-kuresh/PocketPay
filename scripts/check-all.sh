@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every check, in order and one at a time (the laptop has 7.1 GB), stopping at the first failure.
-# Usage: scripts/check-all.sh   (from anywhere; the server tests need the Docker Postgres up)
+# Usage: scripts/check-all.sh   (from anywhere; the server and e2e tests need the Docker Postgres up)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -14,6 +14,11 @@ STEPS=(
   "client|npm run typecheck"
   "client|npm run build"
   ".|node design/check-tokens.mjs"
+  "e2e|npm run test:unit"
+  "e2e|npm run lint"
+  "e2e|npm run typecheck"
+  # Last, the slowest: resets pocketpay_e2e, starts its own API (:4100) and Vite (:5273), runs Playwright.
+  "e2e|npm test"
 )
 results=()
 

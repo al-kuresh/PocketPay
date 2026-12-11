@@ -30,11 +30,21 @@ export function createLimiter(opts: {
   });
 }
 
+// E2E_RELAXED_LIMITS (refused in production by env.ts): the e2e suite logs in through the UI once per
+// test, from one IP, far more than 10 times in 15 minutes.
+const RELAXED_AUTH_LIMIT = 1000;
+
 /** POST /auth/register/request-otp: 5 per 15 minutes per IP (each one may send an SMS). */
-export const otpLimiter = createLimiter({ windowMs: 15 * MINUTE, limit: 5 });
+export const otpLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: env.E2E_RELAXED_LIMITS ? RELAXED_AUTH_LIMIT : 5,
+});
 
 /** POST /auth/login: 10 per 15 minutes per IP (on top of the 3-strike PIN lockout). */
-export const loginLimiter = createLimiter({ windowMs: 15 * MINUTE, limit: 10 });
+export const loginLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: env.E2E_RELAXED_LIMITS ? RELAXED_AUTH_LIMIT : 10,
+});
 
 // Per user, not per IP: Bangladeshi mobile networks put many phones behind one IP (CGNAT).
 // Only for routes after requireAuth, which sets req.user.
