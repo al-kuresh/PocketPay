@@ -1,5 +1,6 @@
 // The flake hunt's table (.github/workflows/flake-hunt.yml): which tests failed in which of N runs.
-// Reads <dir>/1.json … <dir>/<runs>.json, each a Vitest or a Playwright JSON report, and prints Markdown.
+// Reads <dir>/1.json … <dir>/<runs>.json, each a Vitest or a Playwright JSON report (and <dir>/<i>.exit, the
+// runner's exit code, when present), and prints Markdown.
 // Usage: node scripts/flake-summary.mjs <suite name> <runs> <dir>   (exit 1 when anything failed)
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -32,17 +33,27 @@ function playwrightFailures(report) {
   return out
 }
 
+/** One run: <base>.json is its report; <base>.exit, if the loop wrote it, is the runner's exit code. */
+function runFailures(base, root) {
+  if (!existsSync(`${base}.json`)) return ['(no results: the run crashed or was cancelled)']
+  let report
+  try {
+    report = JSON.parse(readFileSync(`${base}.json`, 'utf8'))
+  } catch {
+    return ['(unreadable results: the run was cut off while writing them)']
+  }
+  const failures = report.testResults ? vitestFailures(report, root) : playwrightFailures(report)
+  // A runner can fail with every test passed (Vitest's unhandled errors are not in its JSON report).
+  const code = existsSync(`${base}.exit`) ? readFileSync(`${base}.exit`, 'utf8').trim() : '0'
+  if (failures.length === 0 && code !== '0') failures.push(`(the run exited ${code}, but its report lists no failed test: e.g. an unhandled error)`)
+  return failures
+}
+
 /** @returns {{ markdown: string, failed: boolean }} */
 export function summarize(suite, runs, dir, root = process.cwd()) {
   const byTest = new Map() // test → the runs it failed in
   for (let run = 1; run <= runs; run++) {
-    const file = path.join(dir, `${run}.json`)
-    const failures = existsSync(file)
-      ? (() => {
-          const report = JSON.parse(readFileSync(file, 'utf8'))
-          return report.testResults ? vitestFailures(report, root) : playwrightFailures(report)
-        })()
-      : ['(no results: the run crashed or was cancelled)']
+    const failures = runFailures(path.join(dir, `${run}`), root)
     for (const name of new Set(failures)) byTest.set(name, [...(byTest.get(name) ?? []), run])
   }
   const failedRuns = new Set([...byTest.values()].flat())

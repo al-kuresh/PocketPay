@@ -4,7 +4,7 @@
 
 A mobile-first digital wallet (bKash-style) built as a full-stack, production-grade project.
 
-> 🚧 Work in progress — **Phase 7 (admin panel) complete**: the mobile web app for customers, agents and merchants, in English and Bangla, with an orange-and-white look and a hand-stitched Kantha detail. Log in (or tap a demo account), register with OTP, NID and photos, see your balance, send money, cash in, cash out and pay a merchant (enter the amount on the keypad → check it on one Confirm screen with your PIN → hold to send → Money sent), browse history and receipts, and change your PIN, photo and language. An admin can review KYC (the full NID next to the 3 images through 5-minute signed links), approve or reject with a reason, search users, freeze or unfreeze them and clear a PIN lock, see a dashboard, search every transaction, top up an agent's float with their PIN, edit fees, limits and the balance cap, and run the ledger check, with every action in the audit log; a rejected user can resubmit. Next up: Phase 8 (tests and CI).
+> 🚧 Work in progress — **Phase 8 (tests and CI) complete**: the mobile web app for customers, agents and merchants, in English and Bangla, with an orange-and-white look and a hand-stitched Kantha detail. Log in (or tap a demo account), register with OTP, NID and photos, see your balance, send money, cash in, cash out and pay a merchant (enter the amount on the keypad → check it on one Confirm screen with your PIN → hold to send → Money sent), browse history and receipts, and change your PIN, photo and language. An admin can review KYC (the full NID next to the 3 images through 5-minute signed links), approve or reject with a reason, search users, freeze or unfreeze them and clear a PIN lock, see a dashboard, search every transaction, top up an agent's float with their PIN, edit fees, limits and the balance cap, and run the ledger check, with every action in the audit log; a rejected user can resubmit. Every push runs the tests on GitHub Actions, browser tests included. Next up: Phase 9 (Docker and production config).
 
 ## Features (planned for v1)
 - Registration with phone, OTP, 10-digit NID, and NID/selfie photo upload
@@ -34,7 +34,7 @@ _Coming in Phase 11._
 
 ## Run locally
 ### Prerequisites
-- [Node.js](https://nodejs.org/) LTS — 22.18+ or 24.11+ (install via [nvm](https://github.com/nvm-sh/nvm))
+- [Node.js](https://nodejs.org/) 26, the version in `.nvmrc` that CI uses (install via [nvm](https://github.com/nvm-sh/nvm): `nvm install`)
 - [Git](https://git-scm.com/)
 - [Docker Engine](https://docs.docker.com/engine/install/) + the [Compose plugin](https://docs.docker.com/compose/install/linux/)
 
@@ -73,16 +73,55 @@ _Coming in Phase 11._
 7. Open <http://localhost:5173>. You should see the login page; tap a **Try the demo** button
    (for example **Customer (Rahim)**) to log in to a [demo account](#demo-accounts).
 
-### Run the checks
-`scripts/check-all.sh` runs every check one at a time (server and client tests with coverage, lint,
-typecheck, build, design tokens), and last the browser tests in `e2e/`, which use their own
-database (`pocketpay_e2e`) and ports (4100, 5273). See [e2e/README.md](e2e/README.md).
+### Running the tests
+Every push and pull request runs the same checks on GitHub Actions (the badge above): the
+**server**, **client**, **tokens** and **e2e** jobs. Locally, start Postgres first
+(`docker compose up -d`, step 2 above); the test database `pocketpay_test` is created by step 3.
+The tests never connect to your dev database `pocketpay`, and the e2e suite never reads `server/.env`.
 
-### Hunt for flaky tests
-On GitHub: **Actions → Flake hunt → Run workflow**, choose the branch and how many runs (1 to 20,
-default 10), then **Run workflow**. It runs the server suite and the e2e suite that many times
-each, carrying on past failures. When it ends, open the run: its summary page has one table per
-suite listing every test that failed and in which runs. A red job means at least one failure.
+**Server** (API unit and integration tests against `pocketpay_test`, one file at a time):
+```bash
+cd server
+npm test                # the suite
+npm run test:coverage   # the suite plus the coverage minimums on the money and identity code
+```
+
+**Client** (Vitest + Testing Library + MSW, no database; at most 3 workers locally):
+```bash
+cd client
+npm test
+npm run test:coverage
+```
+
+**End-to-end** (Playwright, Chromium, phone and desktop sizes). It needs:
+- the Docker Postgres up. The suite creates and resets its own database, `pocketpay_e2e`, and refuses
+  any name that doesn't end in `_e2e`;
+- `npm ci` done in `server/` and `client/`, because the suite starts both (API on 4100, web app on
+  5273, so your dev servers on 4000 and 5173 can keep running);
+- Chromium, installed once.
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium   # once; on a fresh Linux machine: npx playwright install --with-deps chromium
+npm test                          # reset pocketpay_e2e, then run every spec
+```
+More (one spec, watching it run, how to write one) in [e2e/README.md](e2e/README.md).
+
+**Everything, in order:** `scripts/check-all.sh` from the repo root runs every check one at a time
+(server and client tests with coverage, lint, typecheck, build, design tokens, and last the e2e
+suite), stops at the first failure and prints a summary. It takes about 6 minutes. Run it before
+you push.
+
+**Hunt for flaky tests.** On GitHub: **Actions → Flake hunt → Run workflow**, choose the branch and
+how many runs (1 to 20, default 10), then **Run workflow**. It runs the server suite and the e2e
+suite that many times each, carrying on past failures. When it ends, open the run: its summary
+page has one table per suite listing every test that failed and in which runs. A red job means at
+least one failure. GitHub offers **Run workflow** only for a workflow that is on the default branch,
+so the flake hunt can be started once it is merged into `main`; after that, any branch can be picked.
+
+What the tests cover, the coverage minimums and how CI keeps secrets out of its artifacts:
+[design.md §12](docs/design.md#12-testing-ci-and-deployment).
 
 ### Use it on a phone
 The app is designed for a phone. To try it on yours (on the same Wi-Fi as the computer):
@@ -199,6 +238,7 @@ by ৳1,00,000, and the agent cashes in ৳10,000 to Rahim and ৳5,000 to Karim
 | Where | Command | What it does |
 |---|---|---|
 | `server/` | `npm test` | Run the API tests (Vitest) |
+| `server/` | `npm run test:coverage` | The same, with the coverage minimums |
 | `server/` | `npm run lint` | Lint with ESLint |
 | `server/` | `npm run typecheck` | Type-check with `tsc` |
 | `server/` | `npm run db:seed` | Create system wallets, rules and demo accounts (safe to re-run) |
@@ -206,9 +246,12 @@ by ৳1,00,000, and the agent cashes in ৳10,000 to Rahim and ৳5,000 to Karim
 | `client/` | `npm run dev` | Start the web app on `http://localhost:5173` |
 | `client/` | `npm run dev:phone` | The same, also reachable from a phone on your Wi-Fi |
 | `client/` | `npm test` | Run the client tests (Vitest + Testing Library + MSW) |
+| `client/` | `npm run test:coverage` | The same, with the coverage minimums |
 | `client/` | `npm run typecheck` | Type-check with `tsc` |
 | `client/` | `npm run build` | Type-check and build for production |
 | `client/` | `npm run lint` | Lint with oxlint |
+| `e2e/` | `npm test` | Reset `pocketpay_e2e` and run the browser tests |
+| repo root | `scripts/check-all.sh` | Every check, in order, stopping at the first failure |
 | repo root | `node design/check-tokens.mjs` | Find any colour, size or spacing that isn't a design token |
 | repo root | `docker compose down` | Stop the database (data is kept) |
 | repo root | `docker compose down -v` | Stop the database **and delete its data** |

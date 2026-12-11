@@ -94,6 +94,34 @@ test('a run with no results file (it crashed or was killed) is listed, and is a 
   assert.match(markdown, /\| \(no results: the run crashed or was cancelled\) \| 2 \| 1\/2 \|/)
 })
 
+test('a run that exited non-zero with no failed test in its report (an unhandled error) is a failure', () => {
+  const ok = vitest([{ file: 'tests/a.test.ts', tests: [['a works', 'passed']] }])
+  const dir = runsDir([ok, ok, ok])
+  writeFileSync(path.join(dir, '1.exit'), '0\n')
+  writeFileSync(path.join(dir, '2.exit'), '1\n')
+  const { markdown, failed } = summarize('server', 3, dir, ROOT)
+  assert.equal(failed, true)
+  assert.match(markdown, /\| \(the run exited 1, but its report lists no failed test: e\.g\. an unhandled error\) \| 2 \| 1\/3 \|/)
+})
+
+test('an exit code is not listed twice when the report already shows the failed test', () => {
+  const bad = vitest([{ file: 'tests/a.test.ts', tests: [['a works', 'failed']] }])
+  const dir = runsDir([bad])
+  writeFileSync(path.join(dir, '1.exit'), '1\n')
+  const rows = summarize('server', 1, dir, ROOT).markdown.split('\n').filter((l) => l.startsWith('| '))
+  assert.deepEqual(rows.slice(1), ['| server/tests/a.test.ts › a works | 1 | 1/1 |'])
+})
+
+test('an unreadable results file (cut off mid-write) is listed for its run; the other runs still count', () => {
+  const bad = vitest([{ file: 'tests/a.test.ts', tests: [['a works', 'failed']] }])
+  const dir = runsDir([bad, null])
+  writeFileSync(path.join(dir, '2.json'), '{"testResults": [')
+  const { markdown, failed } = summarize('server', 2, dir, ROOT)
+  assert.equal(failed, true)
+  assert.match(markdown, /\| server\/tests\/a\.test\.ts › a works \| 1 \| 1\/2 \|/)
+  assert.match(markdown, /\| \(unreadable results: the run was cut off while writing them\) \| 2 \| 1\/2 \|/)
+})
+
 // The CLI is what makes a flake-hunt job red: the run loops carry on past every failure.
 const cli = (...args) => spawnSync(process.execPath, [path.join(import.meta.dirname, 'flake-summary.mjs'), ...args], { encoding: 'utf8' })
 

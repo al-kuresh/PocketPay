@@ -10,7 +10,8 @@
 //   playwright-report/index.html  copied, with the PIN and full phone numbers scrubbed from its step
 //                                 titles ("Fill \"48213\"", "Fill \"01800000002\"": the demo ones, public, but still)
 // Then every staged file is scanned (the report's embedded data decoded) for the PIN, a phone number, a
-// JWT and pp_rt; any hit and nothing is staged. Screenshots can't be scanned: a typed PIN shows as dots,
+// JWT and pp_rt; any hit and nothing is staged. A screenshot's text can't be read that way (its bytes are
+// scanned, which finds nothing in an image): a typed PIN shows as dots,
 // and the only numbers on screen are the seeded demo accounts, which the login page lists to everyone. Usage: node scripts/failureArtifact.ts <out dir>
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'

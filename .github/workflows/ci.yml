@@ -166,6 +166,11 @@ jobs:
         working-directory: e2e
       - run: npm run test:unit
         working-directory: e2e
+      # As scripts/check-all.sh: Playwright strips types without checking them.
+      - run: npm run lint
+        working-directory: e2e
+      - run: npm run typecheck
+        working-directory: e2e
       # Resets pocketpay_e2e (migrations, seed), then Playwright: one worker, both projects.
       - run: npm test
         working-directory: e2e

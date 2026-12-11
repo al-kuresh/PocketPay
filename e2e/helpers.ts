@@ -96,7 +96,7 @@ export async function statusOf(api: APIRequestContext, account: Account): Promis
 
 /**
  * A demo account's wallet balance in poisha, from its own GET /me: not through the admin, whose API
- * allows 120 requests a minute (the suite's admin pages and checks share that budget).
+ * has one per-minute budget (1000 under E2E_RELAXED_LIMITS) that the suite's admin pages and checks share.
  */
 export async function balanceOf(account: Account): Promise<bigint> {
   const api = await apiAs(account)

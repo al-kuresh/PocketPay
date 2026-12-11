@@ -4,13 +4,13 @@ Playwright, Chromium only, against a real API and the real client. Design: `docs
 
 ## Run it locally
 
-Needs: the Docker Postgres up (`docker compose up -d` at the repo root), and `npm install` done in
+Needs: the Docker Postgres up (`docker compose up -d` at the repo root), and `npm ci` done in
 `server/` and `client/` (the suite starts both, and borrows the server's `tsc`, `pg` and `tsx` and
 the client's `oxlint`).
 
 ```sh
 cd e2e
-npm install
+npm ci
 npx playwright install chromium   # once; the browser goes to ~/.cache/ms-playwright
 npm test                          # reset the e2e database, then run every spec in both projects
 ```
@@ -22,7 +22,7 @@ Other commands:
 | `npm run db:reset` | only the reset (drop, create, migrate, seed) |
 | `npx playwright test tests/smoke.spec.ts --project=phone` | one file, one project (after a reset) |
 | `npx playwright test --headed` / `--ui` | watch it |
-| `npm run test:unit` | the database-name guard's unit test (no database needed) |
+| `npm run test:unit` | the unit tests of the database-name guard and the failure-artifact filter (no database needed) |
 | `npm run lint`, `npm run typecheck` | |
 
 `scripts/check-all.sh` at the repo root runs all of these, last.

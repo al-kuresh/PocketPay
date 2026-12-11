@@ -1,7 +1,8 @@
 # The flake hunt (docs/design.md §12): the server suite and the e2e suite, N times each, carrying on
 # past failures, then a table of which tests failed in which runs, in the run's summary page.
 # Manual only: Actions → Flake hunt → Run workflow. No artifacts are uploaded (traces and the e2e
-# storage state hold tokens and the PIN); the table holds test names and run numbers only.
+# storage state hold tokens and the PIN); the table holds test names, run numbers and the first line of
+# a run-level error (the summary page is public: no spec prints a token or the PIN in an error).
 name: Flake hunt
 
 on:
@@ -18,6 +19,8 @@ permissions:
 
 jobs:
   server:
+    # Not CI's job names: server, client, tokens and e2e are the required checks on main.
+    name: flake-hunt (server)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -62,15 +65,20 @@ jobs:
           mkdir -p "$RUNNER_TEMP/flake"
           for i in $(seq 1 "$RUNS"); do
             echo "::group::Run $i of $RUNS"
-            npx vitest run --reporter=dot --reporter=json --outputFile.json="$RUNNER_TEMP/flake/$i.json" || echo "Run $i failed"
+            # The exit code too: a run can fail with every test passed (an unhandled error).
+            code=0
+            npx vitest run --reporter=dot --reporter=json --outputFile.json="$RUNNER_TEMP/flake/$i.json" || code=$?
+            echo "$code" > "$RUNNER_TEMP/flake/$i.exit"
             echo "::endgroup::"
           done
+      # always(): it only reads the reports, so a job that hit its timeout still gets its table.
       - name: Failure table
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         working-directory: .
         run: node scripts/flake-summary.mjs server "$RUNS" "$RUNNER_TEMP/flake" >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
+    name: flake-hunt (e2e)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # The same database setup as ci.yml's e2e job.
@@ -121,9 +129,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/flake"
           for i in $(seq 1 "$RUNS"); do
             echo "::group::Run $i of $RUNS"
-            PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/flake/$i.json" npm test -- --reporter=dot,json || echo "Run $i failed"
+            code=0
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/flake/$i.json" npm test -- --reporter=dot,json || code=$?
+            echo "$code" > "$RUNNER_TEMP/flake/$i.exit"
             echo "::endgroup::"
           done
+      # always(): it only reads the reports, so a job that hit its timeout still gets its table.
       - name: Failure table
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         run: node scripts/flake-summary.mjs e2e "$RUNS" "$RUNNER_TEMP/flake" >> "$GITHUB_STEP_SUMMARY"
