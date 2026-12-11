@@ -113,6 +113,76 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      # No dependencies: the script uses node:fs and node:path only.
+      # No dependencies: the scripts use node: built-ins only.
       - run: node design/check-tokens.mjs
       - run: bash scripts/check-all.test.sh
+      - run: node --test scripts/flake-summary.test.mjs
+
+  # The browser suite (e2e/, docs/design.md §12): its own API and Vite against a disposable pocketpay_e2e.
+  e2e:
+    runs-on: ubuntu-latest
+    # Playwright's globalTimeout (20 min) covers the tests only, not npm ci or the browser install.
+    timeout-minutes: 30
+    # No POSTGRES_DB to speak of: e2e/scripts/db.ts drops and creates pocketpay_e2e itself, through the
+    # postgres maintenance database, and refuses any name that doesn't end in _e2e.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pocketpay
+          POSTGRES_PASSWORD: pocketpay
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pocketpay -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_e2e
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+            e2e/package-lock.json
+      # e2e runs the server's tsx, pg and prisma and the client's Vite, so all three are installed.
+      # The server's postinstall runs prisma generate.
+      - run: npm ci
+        working-directory: server
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+        working-directory: e2e
+      # playwright.dev/docs/browsers: the browser and its OS dependencies in one step; Chromium only.
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:unit
+        working-directory: e2e
+      # Resets pocketpay_e2e (migrations, seed), then Playwright: one worker, both projects.
+      - run: npm test
+        working-directory: e2e
+      # On failure only, and filtered: this repo is public, so anyone signed in can download artifacts.
+      # Traces, error-context.md and the storage-state files hold tokens, cookies or the PIN, and are never
+      # uploaded. The script copies only the report's index.html (the PIN and phone numbers scrubbed from
+      # its step titles) and its screenshots, then refuses the lot if any file still holds the PIN, a phone
+      # number, a JWT or pp_rt.
+      - name: Stage the failure report (filtered, checked)
+        id: stage
+        if: failure()
+        working-directory: e2e
+        run: node scripts/failureArtifact.ts "$RUNNER_TEMP/e2e-failure"
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.stage.outcome == 'success'
+        with:
+          name: e2e-failure-report
+          path: ${{ runner.temp }}/e2e-failure/
+          if-no-files-found: error
+          retention-days: 7

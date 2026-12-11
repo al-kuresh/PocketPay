@@ -44,7 +44,7 @@ test('a frozen Karim cannot pay; unfrozen, he can', async ({ page, browser, base
     const res = await refused
     expect(res.status()).toBe(403)
     expect(await res.json()).toMatchObject({ error: { code: 'ACCOUNT_NOT_ACTIVE', details: { status: 'FROZEN' } } })
-    await expect(page.getByRole('alert')).toHaveText("Your account isn't active yet, so you can't move money.")
+    await expect(page.getByRole('alert')).toHaveText('Your account is frozen. Please contact support.')
     expect(await statusOf(api, 'karim')).toBe('FROZEN')
 
     await setFrozen(admin, 'Unfreeze')

@@ -9,11 +9,15 @@ export default defineConfig({
   // keeps the laptop (7.1 GB of RAM) to one browser.
   workers: 1,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? 'dot' : 'list',
+  // playwright.dev/docs/ci: always a global timeout on CI, so a hung run ends (one run takes about 2 minutes).
+  globalTimeout: process.env.CI ? 20 * 60_000 : 0,
+  // On CI also the HTML report, uploaded when the job fails (.github/workflows/ci.yml lists exactly what).
+  reporter: process.env.CI ? [['dot'], ['html', { open: 'never' }]] : 'list',
   globalTeardown: './global-teardown.ts',
   use: {
     baseURL: WEB_URL,
     trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
   },
   projects: [
     // Chromium only. The phone is the app's first target (design §11): touch, mobile viewport.

@@ -96,5 +96,7 @@ export function errorMessage(t: TFunction, err: unknown): string {
   if (err.code === 'FEE_CHANGED' && [details.fee, details.total].every((v) => typeof v === 'string' && /^\d+$/.test(v))) {
     return t('errors.FEE_CHANGED_new', { fee: details.fee, total: details.total })
   }
+  // { status }: a frozen account gets "contact support", not the PENDING_KYC "isn't active yet" text
+  if (err.code === 'ACCOUNT_NOT_ACTIVE' && details.status === 'FROZEN') return t('errors.ACCOUNT_NOT_ACTIVE_frozen')
   return t(`errors.${err.code}`)
 }

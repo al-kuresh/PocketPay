@@ -108,6 +108,16 @@ describe('error codes', () => {
     )
   })
 
+  it('ACCOUNT_NOT_ACTIVE with status FROZEN → the frozen text; other statuses keep the "not active yet" text', () => {
+    const err = (status: unknown) => new ApiError(403, 'ACCOUNT_NOT_ACTIVE', 'x', { status })
+    expect(errorMessage(t, err('FROZEN'))).toBe('Your account is frozen. Please contact support.')
+    expect(errorMessage(i18n.getFixedT('bn'), err('FROZEN'))).toBe('আপনার অ্যাকাউন্ট স্থগিত। সহায়তার জন্য যোগাযোগ করুন।')
+    for (const status of ['PENDING_KYC', 'REJECTED', 'frozen', undefined]) {
+      expect(errorMessage(t, err(status)), String(status)).toBe(en.errors.ACCOUNT_NOT_ACTIVE)
+    }
+    expect(errorMessage(t, new ApiError(403, 'ACCOUNT_NOT_ACTIVE', 'x'))).toBe(en.errors.ACCOUNT_NOT_ACTIVE)
+  })
+
   it('details of the wrong shape are ignored (no "{{count}}" or "Invalid Date" leaks)', () => {
     const odd = [
       new ApiError(422, 'LIMIT_EXCEEDED', 'x', { period: 'WEEK', kind: 'AMOUNT', limit: '1', used: '1' }),

@@ -3,6 +3,10 @@
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 
+// The seeded demo accounts' PIN (server/src/db/seed.ts). Public on purpose (the live demo), but kept out of
+// CI artifacts all the same (scripts/failureArtifact.ts).
+export const DEMO_PIN = '48213'
+
 export const SERVER_DIR = path.resolve(import.meta.dirname, '../server')
 export const CLIENT_DIR = path.resolve(import.meta.dirname, '../client')
 
@@ -43,7 +47,7 @@ export function serverEnv(): NodeJS.ProcessEnv {
     OTP_DEV_ECHO: 'true',
     KYC_AUTO_APPROVE: 'false',
     STORAGE_DRIVER: 'local',
-    // Raises the login and OTP limits (server/src/config/env.ts refuses it unless NODE_ENV is development or test).
+    // Raises the login, OTP and admin limits (server/src/config/env.ts refuses it unless NODE_ENV is development or test).
     E2E_RELAXED_LIMITS: 'true',
   }
 }

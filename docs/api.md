@@ -543,7 +543,7 @@ A merchant → `{ "name": "Demo Store", "role": "MERCHANT" }` (its shop name).
 | `400 VALIDATION_ERROR` | `phone` missing or not `01XXXXXXXXX` |
 | `404 RECEIVER_NOT_FOUND` | no account with this phone, **or an admin's phone** (answered the same) |
 | `403 FORBIDDEN` | the caller is a merchant or an admin |
-| `403 ACCOUNT_NOT_ACTIVE` | the caller isn't `ACTIVE` (`PENDING_KYC`, `REJECTED`, `FROZEN`). `details: { status }` |
+| `403 ACCOUNT_NOT_ACTIVE` | the caller isn't `ACTIVE` (`PENDING_KYC`, `REJECTED`, `FROZEN`). `details: { status }` (the client says "frozen, contact support" for `FROZEN`, "isn't active yet" otherwise) |
 
 ### `GET /transactions`
 

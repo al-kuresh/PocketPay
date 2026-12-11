@@ -32,7 +32,7 @@ run() { # $1: the call that fails. Sets $code and $calls.
 
 run "none"
 [ "$code" = 0 ] || { echo "FAIL: all steps pass, but the exit code is $code"; fail=1; }
-[ "$calls" = "server run test:coverage|server run lint|server run typecheck|client run test:coverage|client run lint|client run typecheck|client run build|node design/check-tokens.mjs|e2e run test:unit|e2e run lint|e2e run typecheck|e2e test" ] ||
+[ "$calls" = "server run test:coverage|server run lint|server run typecheck|client run test:coverage|client run lint|client run typecheck|client run build|node design/check-tokens.mjs|node --test scripts/flake-summary.test.mjs|e2e run test:unit|e2e run lint|e2e run typecheck|e2e test" ] ||
   { echo "FAIL: wrong order: $calls"; fail=1; }
 
 run "server run lint"

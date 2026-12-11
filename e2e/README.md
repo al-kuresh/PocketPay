@@ -53,6 +53,12 @@ share one database and change shared state in turn (see "Writing a spec"). A fai
   `DOTENV_PATH` pointing at a file that doesn't exist.
 - **`server/uploads/`.**
 - **The dev servers on 4000 and 5173:** they can keep running beside the suite.
+- **A public artifact with a secret in it.** On CI, when the job fails, only the HTML report's
+  `index.html` (the PIN and phone numbers scrubbed from its step titles) and its screenshots are
+  uploaded, by `scripts/failureArtifact.ts`, which refuses the lot if any file still holds the PIN,
+  a phone number, a JWT or the `pp_rt` cookie. The job log is public too: never print or `expect()`
+  a response body that holds a token. Traces, `error-context.md` and the storage-state files never leave the runner
+  (docs/design.md §12). For a trace, re-run the failing spec locally.
 
 ## Writing a spec
 
@@ -86,7 +92,7 @@ test('…', async ({ page }) => {
 - Selectors: roles, labels and accessible names. No CSS classes or test ids.
 - No `waitForTimeout`: wait on what the user sees. `holdToSend` is the one exception (a real hold).
 - A second person (the admin while a customer pays): `pageAs(browser, baseURL, 'admin')`.
-- Mind the admin's rate limit (120 requests a minute, shared with the admin pages): read balances with
-  `balanceOf`, not through the admin.
-- The API runs with `E2E_RELAXED_LIMITS=true`: login and OTP allow 1000 per 15 minutes. Every other
-  rate limit is the real one.
+- Mind the admin's rate limit (raised to 1000 a minute under e2e, shared with the admin pages): read
+  balances with `balanceOf`, not through the admin.
+- The API runs with `E2E_RELAXED_LIMITS=true`: login and OTP allow 1000 per 15 minutes, and the admin
+  routes 1000 a minute. Every other rate limit is the real one.

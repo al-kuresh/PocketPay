@@ -17,7 +17,7 @@ const envSchema = z
       .optional(),
     // Signs LocalStorage's private file links (KYC images). Cloudinary signs its own.
     FILE_URL_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
-    // e2e only: raises the login and OTP limits so the browser suite's many logins pass (design §10).
+    // e2e only: raises the login, OTP and admin limits so the browser suite's many logins and admin calls pass (design §10).
     E2E_RELAXED_LIMITS: z.stringbool().default(false),
   })
   .superRefine((e, ctx) => {

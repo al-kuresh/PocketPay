@@ -78,6 +78,12 @@ _Coming in Phase 11._
 typecheck, build, design tokens), and last the browser tests in `e2e/`, which use their own
 database (`pocketpay_e2e`) and ports (4100, 5273). See [e2e/README.md](e2e/README.md).
 
+### Hunt for flaky tests
+On GitHub: **Actions → Flake hunt → Run workflow**, choose the branch and how many runs (1 to 20,
+default 10), then **Run workflow**. It runs the server suite and the e2e suite that many times
+each, carrying on past failures. When it ends, open the run: its summary page has one table per
+suite listing every test that failed and in which runs. A red job means at least one failure.
+
 ### Use it on a phone
 The app is designed for a phone. To try it on yours (on the same Wi-Fi as the computer):
 1. Start the API as above (step 5).

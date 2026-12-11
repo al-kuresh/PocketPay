@@ -1,7 +1,9 @@
 import { test as base, expect, type Browser, type Page } from '@playwright/test'
+import { DEMO_PIN } from './config.ts'
 
-// The seeded demo accounts (server/src/db/seed.ts). The PIN is public on purpose (the live demo).
-export const DEMO_PIN = '48213'
+export { DEMO_PIN }
+
+// The seeded demo accounts (server/src/db/seed.ts).
 export const ACCOUNTS = {
   admin: '01800000001',
   rahim: '01800000002', // CUSTOMER
