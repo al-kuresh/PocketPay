@@ -27,8 +27,8 @@ Other commands:
 
 `scripts/check-all.sh` at the repo root runs all of these, last.
 
-Projects: `phone` (390×844, touch) and `desktop` (1280×800). One worker locally (7.1 GB of RAM),
-Playwright's default on CI. A failed test keeps its trace in `test-results/`
+Projects: `phone` (390×844, touch) and `desktop` (1280×800). One worker, locally and on CI: the specs
+share one database and change shared state in turn (see "Writing a spec"). A failed test keeps its trace in `test-results/`
 (`npx playwright show-trace <file>`).
 
 ## What it touches
@@ -60,7 +60,7 @@ Playwright's default on CI. A failed test keeps its trace in `test-results/`
 import { expect, test } from '../fixtures.ts'
 import { adminApi, holdToSend } from '../helpers.ts'
 
-test.use({ as: 'rahim' }) // logged in as a seeded demo account: admin, rahim, karim, agent, store
+test.use({ as: 'rahim' }) // logged in as a seeded demo account: admin, rahim, karim, agent, store, jamal, nusrat
 
 test('…', async ({ page }) => {
   await page.goto('/send-money')
@@ -75,5 +75,18 @@ test('…', async ({ page }) => {
 - `adminApi()` is the API as the demo admin, for setup and checks (`await api.post('admin/reconcile')`).
   Dispose it when done.
 - After every run, the global teardown checks that the ledger reconciles. A run that breaks it fails.
+- **A spec passes alone and in any order.** Check both: `npm test -- --grep <file name>` and
+  `npm test -- --shuffle`. So:
+  - check money as balance **deltas** (`balanceOf(account)`, the account's own `GET /me`), never as
+    absolute numbers: other specs move money in the same database;
+  - restore anything shared that you change (a fee, a limit, a freeze) after each test with
+    `keepRule(path)` / `keepUnfrozen(account)` at the top of the file. They are `afterEach` hooks:
+    Playwright still runs those when a test times out, but not a `finally` in the test body.
+  - a spec that uses up seed state says so and runs once per run (`kyc.spec.ts`: Jamal and Nusrat).
+- Selectors: roles, labels and accessible names. No CSS classes or test ids.
+- No `waitForTimeout`: wait on what the user sees. `holdToSend` is the one exception (a real hold).
+- A second person (the admin while a customer pays): `pageAs(browser, baseURL, 'admin')`.
+- Mind the admin's rate limit (120 requests a minute, shared with the admin pages): read balances with
+  `balanceOf`, not through the admin.
 - The API runs with `E2E_RELAXED_LIMITS=true`: login and OTP allow 1000 per 15 minutes. Every other
   rate limit is the real one.

@@ -4,8 +4,10 @@ import { API_URL, CLIENT_DIR, WEB_PORT, WEB_URL } from './config.ts'
 // Run with `npm test` (it resets the e2e database first). See README.md.
 export default defineConfig({
   testDir: './tests',
-  // The laptop has 7.1 GB of RAM: one browser at a time locally. CI runners (16 GB) use the default.
-  workers: process.env.CI ? undefined : 1,
+  // One worker everywhere: the specs share one database and change shared state in turn (the Send Money
+  // fee, a freeze, a limit; each restored after), so two at once would see each other's changes. It also
+  // keeps the laptop (7.1 GB of RAM) to one browser.
+  workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? 'dot' : 'list',
   globalTeardown: './global-teardown.ts',
