@@ -30,11 +30,22 @@ export function createLimiter(opts: {
   });
 }
 
+// E2E_RELAXED_LIMITS (refused unless NODE_ENV is development or test, by env.ts): the e2e suite logs in
+// through the UI once per test, from one IP, far more than 10 times in 15 minutes, and one admin drives
+// every admin page and check (up to 111 requests in a minute were measured against the real 120).
+const RELAXED_LIMIT = 1000;
+
 /** POST /auth/register/request-otp: 5 per 15 minutes per IP (each one may send an SMS). */
-export const otpLimiter = createLimiter({ windowMs: 15 * MINUTE, limit: 5 });
+export const otpLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: env.E2E_RELAXED_LIMITS ? RELAXED_LIMIT : 5,
+});
 
 /** POST /auth/login: 10 per 15 minutes per IP (on top of the 3-strike PIN lockout). */
-export const loginLimiter = createLimiter({ windowMs: 15 * MINUTE, limit: 10 });
+export const loginLimiter = createLimiter({
+  windowMs: 15 * MINUTE,
+  limit: env.E2E_RELAXED_LIMITS ? RELAXED_LIMIT : 10,
+});
 
 // Per user, not per IP: Bangladeshi mobile networks put many phones behind one IP (CGNAT).
 // Only for routes after requireAuth, which sets req.user.
@@ -64,7 +75,11 @@ export const photoUploadLimiter = createLimiter({
 export const kycResubmitLimiter = createLimiter({ windowMs: 60 * MINUTE, limit: 5, keyGenerator: byUser });
 
 /** Every /admin/* route: 120 per minute per admin, its own budget. */
-export const adminLimiter = createLimiter({ windowMs: MINUTE, limit: 120, keyGenerator: byUser });
+export const adminLimiter = createLimiter({
+  windowMs: MINUTE,
+  limit: env.E2E_RELAXED_LIMITS ? RELAXED_LIMIT : 120,
+  keyGenerator: byUser,
+});
 
 /** POST /admin/reconcile: 6 per minute per admin, on top of adminLimiter. Each run scans the whole ledger. */
 export const reconcileLimiter = createLimiter({ windowMs: MINUTE, limit: 6, keyGenerator: byUser });

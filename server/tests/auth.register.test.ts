@@ -236,6 +236,19 @@ describe('POST /auth/register/complete', () => {
     expect(storage.objects.size).toBe(4);
   });
 
+  it('rejects an already-registered phone before uploading anything', async () => {
+    const app = makeApp();
+    const token = await registerToToken(app);
+    await otherUser({ phone: PHONE });
+    const put = vi.spyOn(storage, 'put');
+
+    const res = await complete(app, token);
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('PHONE_TAKEN');
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('rejects a duplicate NID before uploading anything', async () => {
     await otherUser({ nidNumber: NID });
     const app = makeApp();

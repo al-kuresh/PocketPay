@@ -1,0 +1,16 @@
+{
+  "name": "pocketpay-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node scripts/db.ts && playwright test",
+    "test:unit": "node --test 'scripts/*.test.ts'",
+    "db:reset": "node scripts/db.ts",
+    "lint": "../client/node_modules/.bin/oxlint --deny-warnings .",
+    "typecheck": "../server/node_modules/.bin/tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

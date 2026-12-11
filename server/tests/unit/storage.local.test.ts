@@ -27,4 +27,19 @@ describe('LocalStorage', () => {
 
     expect(existsSync(path.join(root, 'escape.webp'))).toBe(false);
   });
+
+  it('deletes a stored file, and deleting a missing one is fine', async () => {
+    const storage = new LocalStorage(root);
+    const o = { key: 'profile/u/a.webp', body: Buffer.from('x'), contentType: 'image/webp', access: 'PUBLIC' } as const;
+    await storage.put(o);
+
+    await storage.delete(o.key, 'PUBLIC');
+
+    expect(existsSync(path.join(root, 'public', o.key))).toBe(false);
+    await expect(storage.delete(o.key, 'PUBLIC')).resolves.toBeUndefined();
+  });
+
+  it('serves public files under /uploads/', () => {
+    expect(new LocalStorage(root).publicUrl('profile/u/a.webp')).toBe('/uploads/profile/u/a.webp');
+  });
 });

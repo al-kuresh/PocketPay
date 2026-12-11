@@ -1,0 +1,140 @@
+# The flake hunt (docs/design.md §12): the server suite and the e2e suite, N times each, carrying on
+# past failures, then a table of which tests failed in which runs, in the run's summary page.
+# Manual only: Actions → Flake hunt → Run workflow. No artifacts are uploaded (traces and the e2e
+# storage state hold tokens and the PIN); the table holds test names, run numbers and the first line of
+# a run-level error (the summary page is public: no spec prints a token or the PIN in an error).
+name: Flake hunt
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many times to run each suite (1 to 20)
+        type: number
+        default: 10
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    # Not CI's job names: server, client, tokens and e2e are the required checks on main.
+    name: flake-hunt (server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: server
+    # The same database as ci.yml's server job (server/vitest.config.ts).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pocketpay
+          POSTGRES_PASSWORD: pocketpay
+          POSTGRES_DB: pocketpay_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pocketpay -d pocketpay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test
+      # The input reaches the scripts through env, never pasted into them (script injection).
+      RUNS: ${{ inputs.runs }}
+    steps:
+      - name: Check the number of runs
+        run: |
+          [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] && (( RUNS >= 1 && RUNS <= 20 )) || { echo "::error::runs must be a whole number from 1 to 20, got '$RUNS'"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      # Every run, whatever the one before did; each writes its own JSON report for the table.
+      - name: Run the suite ${{ inputs.runs }} times
+        run: |
+          mkdir -p "$RUNNER_TEMP/flake"
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::Run $i of $RUNS"
+            # The exit code too: a run can fail with every test passed (an unhandled error).
+            code=0
+            npx vitest run --reporter=dot --reporter=json --outputFile.json="$RUNNER_TEMP/flake/$i.json" || code=$?
+            echo "$code" > "$RUNNER_TEMP/flake/$i.exit"
+            echo "::endgroup::"
+          done
+      # always(): it only reads the reports, so a job that hit its timeout still gets its table.
+      - name: Failure table
+        if: ${{ always() }}
+        working-directory: .
+        run: node scripts/flake-summary.mjs server "$RUNS" "$RUNNER_TEMP/flake" >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: flake-hunt (e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # The same database setup as ci.yml's e2e job.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pocketpay
+          POSTGRES_PASSWORD: pocketpay
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pocketpay -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_e2e
+      RUNS: ${{ inputs.runs }}
+    steps:
+      - name: Check the number of runs
+        run: |
+          [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] && (( RUNS >= 1 && RUNS <= 20 )) || { echo "::error::runs must be a whole number from 1 to 20, got '$RUNS'"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+            e2e/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      # npm test resets pocketpay_e2e before every run, so each run starts from the seed.
+      - name: Run the suite ${{ inputs.runs }} times
+        working-directory: e2e
+        run: |
+          mkdir -p "$RUNNER_TEMP/flake"
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::Run $i of $RUNS"
+            code=0
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/flake/$i.json" npm test -- --reporter=dot,json || code=$?
+            echo "$code" > "$RUNNER_TEMP/flake/$i.exit"
+            echo "::endgroup::"
+          done
+      # always(): it only reads the reports, so a job that hit its timeout still gets its table.
+      - name: Failure table
+        if: ${{ always() }}
+        run: node scripts/flake-summary.mjs e2e "$RUNS" "$RUNNER_TEMP/flake" >> "$GITHUB_STEP_SUMMARY"

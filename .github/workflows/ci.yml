@@ -1,0 +1,193 @@
+# Lint, typecheck, tests and build on every push and every PR to main (docs/design.md §12).
+# No real secrets: the only credentials are the throwaway Postgres ones below, which the
+# test config (server/vitest.config.ts) already holds. Nothing from server/.env is used.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+# A newer push to the same branch (or PR) cancels the run it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    # The same image, user, password, database and host port as docker-compose.yml and
+    # server/vitest.config.ts (postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test).
+    # Locally docker/postgres/init creates pocketpay_test; here POSTGRES_DB does. There is no dev DB.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pocketpay
+          POSTGRES_PASSWORD: pocketpay
+          POSTGRES_DB: pocketpay_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pocketpay -d pocketpay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      # The generated client isn't committed. npm ci's postinstall runs this too; the step makes it explicit.
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npm run lint
+      - run: npm run typecheck
+      # The whole suite, with the coverage minimums in vitest.config.ts (docs/design.md §12).
+      - run: npm run test:coverage
+      # The table in the job summary and the HTML report as an artifact, also when a minimum fails.
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f coverage/coverage.txt ] || exit 0
+          { echo '### Server coverage'; echo '```'; cat coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: server-coverage
+          path: server/coverage/
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      # CI=true here, so vitest uses its default worker count (client/vite.config.ts caps it at 3 locally).
+      # The whole suite, with the coverage minimums in vite.config.ts (docs/design.md §12).
+      - run: npm run test:coverage
+      - run: npm run build
+      # The table in the job summary and the HTML report as an artifact, also when a minimum fails.
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f coverage/coverage.txt ] || exit 0
+          { echo '### Client coverage'; echo '```'; cat coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: client-coverage
+          path: client/coverage/
+
+  tokens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # No dependencies: the scripts use node: built-ins only.
+      - run: node design/check-tokens.mjs
+      - run: bash scripts/check-all.test.sh
+      - run: node --test scripts/flake-summary.test.mjs
+
+  # The browser suite (e2e/, docs/design.md §12): its own API and Vite against a disposable pocketpay_e2e.
+  e2e:
+    runs-on: ubuntu-latest
+    # Playwright's globalTimeout (20 min) covers the tests only, not npm ci or the browser install.
+    timeout-minutes: 30
+    # No POSTGRES_DB to speak of: e2e/scripts/db.ts drops and creates pocketpay_e2e itself, through the
+    # postgres maintenance database, and refuses any name that doesn't end in _e2e.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pocketpay
+          POSTGRES_PASSWORD: pocketpay
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pocketpay -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_e2e
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+            e2e/package-lock.json
+      # e2e runs the server's tsx, pg and prisma and the client's Vite, so all three are installed.
+      # The server's postinstall runs prisma generate.
+      - run: npm ci
+        working-directory: server
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+        working-directory: e2e
+      # playwright.dev/docs/browsers: the browser and its OS dependencies in one step; Chromium only.
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:unit
+        working-directory: e2e
+      # As scripts/check-all.sh: Playwright strips types without checking them.
+      - run: npm run lint
+        working-directory: e2e
+      - run: npm run typecheck
+        working-directory: e2e
+      # Resets pocketpay_e2e (migrations, seed), then Playwright: one worker, both projects.
+      - run: npm test
+        working-directory: e2e
+      # On failure only, and filtered: this repo is public, so anyone signed in can download artifacts.
+      # Traces, error-context.md and the storage-state files hold tokens, cookies or the PIN, and are never
+      # uploaded. The script copies only the report's index.html (the PIN and phone numbers scrubbed from
+      # its step titles) and its screenshots, then refuses the lot if any file still holds the PIN, a phone
+      # number, a JWT or pp_rt.
+      - name: Stage the failure report (filtered, checked)
+        id: stage
+        if: failure()
+        working-directory: e2e
+        run: node scripts/failureArtifact.ts "$RUNNER_TEMP/e2e-failure"
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.stage.outcome == 'success'
+        with:
+          name: e2e-failure-report
+          path: ${{ runner.temp }}/e2e-failure/
+          if-no-files-found: error
+          retention-days: 7

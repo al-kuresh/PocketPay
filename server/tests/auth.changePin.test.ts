@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { logger } from '../src/lib/logger';
 import { prisma } from '../src/lib/prisma';
 import { MemoryStorage } from '../src/lib/storage/memory';
+import { signAccessToken } from '../src/modules/auth/tokens';
 import { createActor } from './helpers/actors';
 import { resetDb } from './helpers/db';
 
@@ -185,6 +187,17 @@ describe('PATCH /auth/pin', () => {
 
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe('PIN_UNCHANGED');
+  });
+
+  it('a valid token for a user that no longer exists → 401 UNAUTHENTICATED', async () => {
+    const res = await changePin(
+      { currentPin: PIN, newPin: NEW_PIN },
+      { accessToken: signAccessToken({ userId: randomUUID(), role: 'CUSTOMER' }) },
+    );
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('UNAUTHENTICATED');
+    expect(await audits('PIN_CHANGED')).toHaveLength(0);
   });
 
   it('no token → 401', async () => {

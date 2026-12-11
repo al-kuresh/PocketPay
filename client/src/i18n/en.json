@@ -455,6 +455,7 @@
     "RATE_LIMITED": "Too many tries. Wait a little and try again.",
     "IDEMPOTENCY_KEY_REQUIRED": "Something went wrong. Please try again.",
     "ACCOUNT_NOT_ACTIVE": "Your account isn't active yet, so you can't move money.",
+    "ACCOUNT_NOT_ACTIVE_frozen": "Your account is frozen. Please contact support.",
     "RECEIVER_NOT_FOUND": "There is no account with this number.",
     "CANNOT_SEND_TO_SELF": "You can't send money to yourself.",
     "INVALID_RECEIVER": "This number can't receive this kind of transaction.",

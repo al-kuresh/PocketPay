@@ -302,6 +302,13 @@ describe('POST /auth/logout', () => {
   it('succeeds without a cookie', async () => {
     expect((await logout()).status).toBe(204);
   });
+
+  it('succeeds with an unknown token, and audits no logout', async () => {
+    const res = await logout('not-a-real-refresh-token');
+
+    expect(res.status).toBe(204);
+    expect(await prisma.auditLog.count({ where: { action: 'LOGOUT' } })).toBe(0);
+  });
 });
 
 describe('GET /me', () => {

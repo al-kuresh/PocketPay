@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "dev:phone": "vite --host",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "typecheck": "tsc -b"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "5.1.1",
     "jsdom": "^31.0.1",
     "msw": "^3.0.7",
     "oxlint": "^1.90.0",

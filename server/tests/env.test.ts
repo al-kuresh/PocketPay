@@ -51,6 +51,32 @@ describe('parseEnv', () => {
     expect(parseEnv(base).FILE_URL_SECRET).toBe('y'.repeat(32));
   });
 
+  // The e2e suite's switch for the login/OTP limits (docs/design.md §10). Off unless set.
+  it('leaves E2E_RELAXED_LIMITS off by default', () => {
+    expect(parseEnv(base).E2E_RELAXED_LIMITS).toBe(false);
+  });
+
+  it('accepts E2E_RELAXED_LIMITS outside production', () => {
+    expect(parseEnv({ ...base, NODE_ENV: 'test', E2E_RELAXED_LIMITS: 'true' }).E2E_RELAXED_LIMITS).toBe(true);
+    expect(parseEnv({ ...base, NODE_ENV: 'development', E2E_RELAXED_LIMITS: 'true' }).E2E_RELAXED_LIMITS).toBe(true);
+  });
+
+  it('refuses E2E_RELAXED_LIMITS=true in production, in every true form', () => {
+    for (const on of ['true', 'TRUE', '1', 'yes']) {
+      expect(() => parseEnv({ ...base, NODE_ENV: 'production', E2E_RELAXED_LIMITS: on })).toThrow(
+        /E2E_RELAXED_LIMITS: only with NODE_ENV set to development or test/,
+      );
+    }
+    expect(parseEnv({ ...base, NODE_ENV: 'production', E2E_RELAXED_LIMITS: 'false' }).E2E_RELAXED_LIMITS).toBe(false);
+  });
+
+  // Fail closed: NODE_ENV defaults to development, so a deploy that forgets to set it must not get the e2e limits.
+  it('refuses E2E_RELAXED_LIMITS=true when NODE_ENV is not set', () => {
+    expect(() => parseEnv({ ...base, E2E_RELAXED_LIMITS: 'true' })).toThrow(
+      /E2E_RELAXED_LIMITS: only with NODE_ENV set to development or test/,
+    );
+  });
+
   it('does not need FILE_URL_SECRET with Cloudinary', () => {
     const e = parseEnv({
       ...base,
