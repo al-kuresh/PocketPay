@@ -1,0 +1,94 @@
+# Lint, typecheck, tests and build on every push and every PR to main (docs/design.md §12).
+# No real secrets: the only credentials are the throwaway Postgres ones below, which the
+# test config (server/vitest.config.ts) already holds. Nothing from server/.env is used.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+# A newer push to the same branch (or PR) cancels the run it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    # The same image, user, password, database and host port as docker-compose.yml and
+    # server/vitest.config.ts (postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test).
+    # Locally docker/postgres/init creates pocketpay_test; here POSTGRES_DB does. There is no dev DB.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pocketpay
+          POSTGRES_PASSWORD: pocketpay
+          POSTGRES_DB: pocketpay_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pocketpay -d pocketpay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      # The generated client isn't committed. npm ci's postinstall runs this too; the step makes it explicit.
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      # CI=true here, so vitest uses its default worker count (client/vite.config.ts caps it at 3 locally).
+      - run: npm test
+      - run: npm run build
+
+  tokens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # no step needs git auth after checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # No dependencies: the script uses node:fs and node:path only.
+      - run: node design/check-tokens.mjs
+      - run: bash scripts/check-all.test.sh

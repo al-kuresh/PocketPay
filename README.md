@@ -1,5 +1,7 @@
 # PocketPay
 
+[![CI](https://github.com/al-kuresh/PocketPay/actions/workflows/ci.yml/badge.svg)](https://github.com/al-kuresh/PocketPay/actions/workflows/ci.yml)
+
 A mobile-first digital wallet (bKash-style) built as a full-stack, production-grade project.
 
 > 🚧 Work in progress — **Phase 7 (admin panel) complete**: the mobile web app for customers, agents and merchants, in English and Bangla, with an orange-and-white look and a hand-stitched Kantha detail. Log in (or tap a demo account), register with OTP, NID and photos, see your balance, send money, cash in, cash out and pay a merchant (enter the amount on the keypad → check it on one Confirm screen with your PIN → hold to send → Money sent), browse history and receipts, and change your PIN, photo and language. An admin can review KYC (the full NID next to the 3 images through 5-minute signed links), approve or reject with a reason, search users, freeze or unfreeze them and clear a PIN lock, see a dashboard, search every transaction, top up an agent's float with their PIN, edit fees, limits and the balance cap, and run the ledger check, with every action in the audit log; a rejected user can resubmit. Next up: Phase 8 (tests and CI).

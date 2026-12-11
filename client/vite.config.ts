@@ -18,5 +18,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    // The laptop (7.1 GB, 16 cores) runs out of memory with one worker per core; CI runners (16 GB) use the default.
+    maxWorkers: process.env.CI ? undefined : 3,
   },
 })
