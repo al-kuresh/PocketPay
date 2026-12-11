@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import type { PublicUser } from '../api/types'
 import { useSession } from '../stores/session'
+import { stats } from './admin'
 
 /**
  * One MSW server for every test file; each test adds its own handlers with server.use().
@@ -15,8 +16,9 @@ export const server = setupServer(
   http.get('/api/v1/transactions', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null } })),
   // A REJECTED user's home banner asks for the reason.
   http.get('/api/v1/kyc', () => HttpResponse.json({ success: true, data: null })),
-  // An admin's home is the KYC queue (it and the sidebar's pending badge read this).
+  // The admin sidebar's pending badge reads this; an admin's home is the Dashboard (stats).
   http.get('/api/v1/admin/kyc', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null, pendingCount: 0 } })),
+  http.get('/api/v1/admin/stats', () => HttpResponse.json({ success: true, data: stats() })),
 )
 
 /** The API's error envelope, for MSW handlers. */

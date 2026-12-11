@@ -13,9 +13,11 @@ const BY_STATUS: Record<string, keyof typeof TONES> = {
   APPROVED: 'success',
   FROZEN: 'danger',
   REJECTED: 'danger',
+  COMPLETED: 'success', // a transaction's
+  REVERSED: 'warning',
 }
 
-/** A user or KYC status (`status` is the API value) with its translated `label`. */
+/** A user, KYC or transaction status (`status` is the API value) with its translated `label`. */
 export function StatusBadge({ status, label }: { status: string; label: string }) {
   return (
     <span

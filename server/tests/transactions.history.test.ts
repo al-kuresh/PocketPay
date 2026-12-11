@@ -10,6 +10,7 @@ import { generateTrxId } from '../src/utils/trxId';
 import { dhakaToday } from '../src/utils/time';
 import { createActor } from './helpers/actors';
 import { resetDb } from './helpers/db';
+import { feeFor } from './helpers/fees';
 import { seedSystem } from './helpers/seed';
 import { fund } from './helpers/wallets';
 
@@ -68,6 +69,7 @@ const receipt = (as: Actor, trxId: string) =>
 const move = async (type: FlowType, from: Actor, to: Actor, amount: bigint) =>
   (
     await executeTransfer({
+      expectedFee: await feeFor(type, amount),
       type,
       initiatorId: from.user.id,
       receiverPhone: to.user.phone,

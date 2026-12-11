@@ -66,6 +66,9 @@ export const kycResubmitLimiter = createLimiter({ windowMs: 60 * MINUTE, limit: 
 /** Every /admin/* route: 120 per minute per admin, its own budget. */
 export const adminLimiter = createLimiter({ windowMs: MINUTE, limit: 120, keyGenerator: byUser });
 
+/** POST /admin/reconcile: 6 per minute per admin, on top of adminLimiter. Each run scans the whole ledger. */
+export const reconcileLimiter = createLimiter({ windowMs: MINUTE, limit: 6, keyGenerator: byUser });
+
 /** GET /wallets/lookup: 30 per minute per user, to slow down phone-number enumeration. */
 export const lookupLimiter = createLimiter({ windowMs: MINUTE, limit: 30, keyGenerator: byUser });
 

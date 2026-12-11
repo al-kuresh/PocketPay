@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { FileCheck, LogOut, Menu, ScrollText, Users, X } from 'lucide-react'
+import { ArrowLeftRight, BanknoteArrowUp, FileCheck, LayoutDashboard, LogOut, Menu, Scale, ScrollText, SlidersHorizontal, Users, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, Outlet, useMatches } from 'react-router'
@@ -12,10 +12,15 @@ import { useSession } from '../../stores/session'
 import { Dialog } from '../ui/Dialog'
 import { LanguageToggle } from '../ui/LanguageToggle'
 
-// Phase 7a only: Phase 7b adds its own items here.
+// The plan's order.
 const ITEMS = [
+  { to: '/admin', key: 'admin.nav.dashboard', Icon: LayoutDashboard },
   { to: '/admin/kyc', key: 'admin.nav.kyc', Icon: FileCheck },
   { to: '/admin/users', key: 'admin.nav.users', Icon: Users },
+  { to: '/admin/transactions', key: 'admin.nav.transactions', Icon: ArrowLeftRight },
+  { to: '/admin/float', key: 'admin.nav.float', Icon: BanknoteArrowUp },
+  { to: '/admin/rules', key: 'admin.nav.rules', Icon: SlidersHorizontal },
+  { to: '/admin/reconcile', key: 'admin.nav.reconcile', Icon: Scale },
   { to: '/admin/audit', key: 'admin.nav.audit', Icon: ScrollText },
 ] as const
 
@@ -28,7 +33,7 @@ function usePageTitle() {
   return key ? t(key) : ''
 }
 
-/** PocketPay, the three pages (KYC review with the pending count), then the language, the admin and Log out. */
+/** PocketPay, the pages (KYC review with the pending count), then the language, the admin and Log out. */
 function AdminMenu({ onNavigate }: { onNavigate?(): void }) {
   const { t } = useTranslation()
   const lang = useLanguage((s) => s.lang)
@@ -47,6 +52,7 @@ function AdminMenu({ onNavigate }: { onNavigate?(): void }) {
             <li key={to}>
               <NavLink
                 to={to}
+                end={to === '/admin'} // the Dashboard is current only at /admin itself, not on every admin page
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   `flex min-h-11 items-center gap-3 rounded-xl px-3 text-base transition duration-150 ease-out-quint ${

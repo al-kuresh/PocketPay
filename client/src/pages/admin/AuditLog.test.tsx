@@ -5,15 +5,19 @@ import bn from '../../i18n/bn.json'
 import en from '../../i18n/en.json'
 import { useLanguage } from '../../stores/language'
 import { useSession } from '../../stores/session'
-import { adminUser, auditItem, JAMAL_ID } from '../../test/admin'
+import { adminUser, auditItem, JAMAL_ID, NUSRAT_ID, userRow } from '../../test/admin'
 import { setScreen } from '../../test/media'
 import { renderPage } from '../../test/render'
 import { server } from '../../test/server'
 
 let queries: URLSearchParams[]
+let userSearches: Array<{ url: string; body: { q?: string } }>
+
+const NUSRAT = userRow({ id: NUSRAT_ID, name: 'Nusrat Jahan', phone: '01800000007', role: 'CUSTOMER' })
 
 beforeEach(() => {
   queries = []
+  userSearches = []
   useSession.getState().signIn({ user: adminUser(), accessToken: 't' })
   server.use(
     http.get('/api/v1/admin/audit-logs', ({ request }) => {
@@ -24,6 +28,11 @@ beforeEach(() => {
           ? { items: [auditItem({ id: 'b', action: 'LOGIN_SUCCESS', actor: null, metadata: null })], nextCursor: null }
           : { items: [auditItem()], nextCursor: 'c1' }
       return HttpResponse.json({ success: true, data })
+    }),
+    http.post('/api/v1/admin/users/search', async ({ request }) => {
+      const body = (await request.json()) as { q?: string }
+      userSearches.push({ url: request.url, body })
+      return HttpResponse.json({ success: true, data: { items: [userRow(), NUSRAT], nextCursor: null } })
     }),
   )
 })
@@ -93,5 +102,78 @@ describe('Audit log', () => {
     await renderPage('/admin/audit')
     expect(within(await rows()).getByText(en.admin.audit.actions.USER_FROZEN)).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  describe('the User filter', () => {
+    const box = () => screen.getByRole('combobox', { name: en.admin.audit.user })
+
+    it('searches users in a POST body, picks with the arrows and Enter, then sends targetId', async () => {
+      const { user } = await renderPage('/admin/audit')
+      await rows()
+      await user.type(box(), '01800000007')
+      const listbox = await screen.findByRole('listbox', { name: en.admin.audit.user })
+      expect(box()).toHaveAttribute('aria-expanded', 'true')
+      expect(box()).toHaveAttribute('aria-controls', listbox.id)
+      expect(userSearches.at(-1)?.body.q).toBe('01800000007')
+      for (const { url } of userSearches) {
+        expect(new URL(url).search).toBe('')
+        expect(url).not.toContain('01800000007')
+      }
+      const options = within(listbox).getAllByRole('option')
+      expect(options).toHaveLength(2)
+      expect(box()).not.toHaveAttribute('aria-activedescendant')
+      await user.keyboard('{ArrowDown}')
+      expect(box()).toHaveAttribute('aria-activedescendant', options[0].id)
+      expect(options[0]).toHaveAttribute('aria-selected', 'true')
+      await user.keyboard('{ArrowDown}')
+      expect(box()).toHaveAttribute('aria-activedescendant', options[1].id)
+      await user.keyboard('{ArrowDown}') // stays on the last
+      expect(box()).toHaveAttribute('aria-activedescendant', options[1].id)
+      await user.keyboard('{ArrowUp}{ArrowDown}{Enter}')
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      expect(screen.getByText('Nusrat Jahan')).toBeInTheDocument()
+      await waitFor(() => expect(queries.at(-1)?.get('targetId')).toBe(NUSRAT_ID))
+      expect(queries.at(-1)?.get('actorId')).toBeNull()
+    })
+
+    it('"By them" sends actorId instead; Clear removes the filter and focus goes back to the box', async () => {
+      const { user } = await renderPage('/admin/audit')
+      await rows()
+      await user.type(box(), 'Jam')
+      await screen.findByRole('listbox')
+      await user.keyboard('{ArrowDown}{Enter}')
+      await waitFor(() => expect(queries.at(-1)?.get('targetId')).toBe(JAMAL_ID))
+      await user.click(screen.getByRole('radio', { name: en.admin.audit.byThem }))
+      await waitFor(() => expect(queries.at(-1)?.get('actorId')).toBe(JAMAL_ID))
+      expect(queries.at(-1)?.get('targetId')).toBeNull()
+      await user.click(screen.getByRole('button', { name: en.admin.audit.clearUser.replace('{{name}}', 'Jamal Uddin') }))
+      await waitFor(() => expect(queries.at(-1)?.get('actorId')).toBeNull())
+      expect(queries.at(-1)?.get('targetId')).toBeNull()
+      expect(box()).toHaveFocus()
+      expect(box()).toHaveValue('')
+    })
+
+    it('Esc closes the list without picking; a click picks too', async () => {
+      const { user } = await renderPage('/admin/audit')
+      await rows()
+      await user.type(box(), 'a')
+      await screen.findByRole('listbox')
+      await user.keyboard('{ArrowDown}{Escape}')
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      expect(box()).toHaveAttribute('aria-expanded', 'false')
+      expect(box()).not.toHaveAttribute('aria-activedescendant')
+      expect(queries.every((q) => !q.get('targetId'))).toBe(true)
+      await user.keyboard('{ArrowDown}') // opens it again
+      await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /Nusrat Jahan/ }))
+      await waitFor(() => expect(queries.at(-1)?.get('targetId')).toBe(NUSRAT_ID))
+    })
+
+    it('in bn: the label and the choice', async () => {
+      useLanguage.getState().setLang('bn')
+      await renderPage('/admin/audit')
+      await rows(bn.admin.nav.audit)
+      expect(bn.admin.audit.user).toBeTruthy()
+      expect(screen.getByRole('combobox', { name: bn.admin.audit.user })).toHaveAttribute('aria-autocomplete', 'list') // the user box, not the action <select>
+    })
   })
 })

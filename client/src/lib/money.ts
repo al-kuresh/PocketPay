@@ -23,10 +23,23 @@ export function formatTaka(poisha: string, opts: { sign?: 'in' | 'out'; lang?: L
  * 2 decimals. Anything else (a sign, an exponent, 3 decimals, zero, empty) → null.
  */
 export function takaToPoisha(input: string): string | null {
+  const poisha = toHundredths(input)
+  return poisha !== null && BigInt(poisha) > 0n ? poisha : null
+}
+
+/**
+ * A number with at most 2 decimals, in hundredths, as a digit string: taka → poisha, a percent → basis points.
+ * Like takaToPoisha, but 0 is allowed (a fee of ৳0). Anything else → null.
+ */
+export function toHundredths(input: string): string | null {
   const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(toAsciiDigits(input).trim().replaceAll(',', ''))
-  if (!m) return null
-  const poisha = BigInt(m[1]) * 100n + BigInt((m[2] ?? '').padEnd(2, '0'))
-  return poisha > 0n ? poisha.toString() : null
+  return m ? (BigInt(m[1]) * 100n + BigInt((m[2] ?? '').padEnd(2, '0'))).toString() : null
+}
+
+/** toHundredths back, for an input: "500" → "5", "185" → "1.85". No ৳, no grouping. */
+export function hundredthsText(hundredths: string): string {
+  const v = BigInt(hundredths)
+  return v % 100n === 0n ? String(v / 100n) : `${v / 100n}.${String(v % 100n).padStart(2, '0')}`
 }
 
 /**
@@ -37,4 +50,14 @@ export function takaToPoisha(input: string): string | null {
 export function editAmount(text: string, next: string): string {
   const clean = toAsciiDigits(next).replaceAll(',', '').replace(/^\./, '0.').replace(/^0+(?=\d)/, '')
   return /^\d{0,7}(\.\d{0,2})?$/.test(clean) ? clean : text
+}
+
+/**
+ * A signed poisha string ("-500" or "500") → "−৳5.00" or "৳5.00"; `plus` writes "+৳5.00" above zero. For ledger
+ * entries and system wallets, which go below zero (formatTaka itself takes only unsigned poisha).
+ */
+export function formatSignedTaka(poisha: string, opts: { lang?: Lang; plus?: boolean } = {}): string {
+  const out = poisha.startsWith('-')
+  const abs = out ? poisha.slice(1) : poisha
+  return formatTaka(abs, { lang: opts.lang, sign: out ? 'out' : opts.plus && /[1-9]/.test(abs) ? 'in' : undefined })
 }

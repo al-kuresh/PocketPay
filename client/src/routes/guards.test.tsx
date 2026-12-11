@@ -73,18 +73,18 @@ describe('route guards', () => {
     expect(router.state.location.pathname).toBe('/')
   })
 
-  it('an ADMIN at / → the KYC queue at /admin/kyc', async () => {
+  it('an ADMIN at / → the Dashboard at /admin', async () => {
     signIn({ role: 'ADMIN' })
     const router = visit('/')
-    expect(await screen.findByRole('heading', { level: 1, name: en.admin.nav.kyc })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/admin/kyc')
+    expect(await screen.findByRole('heading', { level: 1, name: en.admin.nav.dashboard })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
   })
 
-  it('an ADMIN at a customer page → /admin/kyc', async () => {
+  it('an ADMIN at a customer page → /admin', async () => {
     signIn({ role: 'ADMIN' })
     const router = visit('/send-money')
-    expect(await screen.findByRole('heading', { level: 1, name: en.admin.nav.kyc })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/admin/kyc')
+    expect(await screen.findByRole('heading', { level: 1, name: en.admin.nav.dashboard })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin')
   })
 
   it('a CUSTOMER at /admin/users → the customer home', async () => {

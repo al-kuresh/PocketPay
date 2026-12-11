@@ -416,12 +416,18 @@ different amount, type or receiver → `409 IDEMPOTENCY_KEY_REUSED`.
 | `amount` | poisha as a digit string, > 0 |
 | `pin` | the user's 5-digit PIN (Bangla digits accepted) |
 | `note` | optional, trimmed, 1–50 characters |
+| `expectedFee` | **required**: the fee shown on Confirm (the preview's `fee`), poisha digits, may be `"0"` |
+
+Fees and limits can change at any time (an admin edits them), so the client sends the fee the
+user saw. If the fee for this request is different now → `409 FEE_CHANGED` with the new
+`{ fee, total }`: nothing is charged. Show the new numbers and send again with the new
+`expectedFee` and the **same** `Idempotency-Key`.
 
 ```bash
 curl -s -X POST $API/transactions/send-money \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: 3f8b6c2e-1d4a-4b7e-9c3f-2a1b0c9d8e7f" \
-  -d '{"receiverPhone":"01800000003","amount":"50000","pin":"48213","note":"rent"}'
+  -d '{"receiverPhone":"01800000003","amount":"50000","pin":"48213","note":"rent","expectedFee":"500"}'
 ```
 
 **201** a new transaction · **200** the same key again (`"replayed": true`, same receipt)
@@ -464,9 +470,14 @@ the phone or the amount never costs a PIN attempt:
 6. under the wallet locks, in this order → `422 INSUFFICIENT_BALANCE` (the sender's own balance,
    first: a sender who can't pay learns nothing about the receiver), `403 ACCOUNT_NOT_ACTIVE` /
    `422 RECEIVER_NOT_ACTIVE` (a freeze since step 2), `422 LIMIT_EXCEEDED` (the caller's own
-   limit) or `422 RECEIVER_LIMIT_EXCEEDED` (a Cash In customer's limit), `422 RECEIVER_BALANCE_LIMIT`
+   limit) or `422 RECEIVER_LIMIT_EXCEEDED` (a Cash In customer's limit), `422 RECEIVER_BALANCE_LIMIT`.
+   Before all of these: the fee ≠ `expectedFee` → `409 FEE_CHANGED`. It comes after a correct
+   PIN, so it never counts as a wrong PIN.
 
-A replay runs steps 1–5 again, then returns the original transaction (step 6 is skipped). So a
+The fee is computed from the rules as read at step 4: a rules edit that commits after that
+doesn't change this request. A replay runs steps 1–5 again, then returns the original
+transaction (step 6, the fee check included, is skipped): a replay after a fee change returns
+the original receipt. So a
 replay after the receiver was frozen gets `422 RECEIVER_NOT_ACTIVE` rather than the receipt.
 
 ### `POST /transactions/preview`
@@ -659,6 +670,9 @@ the action and the reason, never an NID, an image, a URL, a PIN or a token. KYC 
 | `USER_FROZEN` / `USER_UNFROZEN` | `{ userId, reason }` |
 | `USER_UNLOCKED` | `{ userId }` |
 | `KYC_RESUBMITTED` (by the user) | `{ submissionId, autoApproved }` |
+| `FLOAT_TOPPED_UP` | `{ agentId, trxId, amount }` (after the commit; never on a replay) |
+| `FEE_RULE_UPDATED` / `LIMIT_RULE_UPDATED` / `SETTING_UPDATED` | `{ type, before, after, reason }` (only when something changed) |
+| `RECONCILE_RUN` | `{ ok }` |
 
 ### `GET /admin/kyc`
 
@@ -962,6 +976,232 @@ curl -s "$API/admin/audit-logs?action=USER_FROZEN&from=2026-11-26&to=2026-11-26"
 `actor`, `targetType`, `targetId` and `ip` can be `null` (a row no signed-in user wrote; the admin
 panel shows "System"). `metadata` is a JSON object whose keys depend on the action.
 
+### `GET /admin/rules`
+
+The fee and limit rules of the 4 money flows (not `FLOAT_TOPUP`), the customer balance cap and
+the most one float top-up may issue.
+Money is poisha as a string; basis points (`185` = 1.85%) and counts are numbers; `null` = no limit.
+
+**200**
+
+```json
+{
+  "success": true,
+  "data": {
+    "fees": [
+      { "type": "SEND_MONEY", "flatFee": "500", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "10000" },
+      { "type": "CASH_IN", "flatFee": "0", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "0" },
+      { "type": "CASH_OUT", "flatFee": "0", "percentBp": 185, "agentCommissionBp": 40, "minAmountForFee": "0" },
+      { "type": "PAYMENT", "flatFee": "0", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "0" }
+    ],
+    "limits": [
+      { "type": "SEND_MONEY", "minAmount": "1000", "maxPerTxn": "5000000", "maxCountDay": 100, "maxCountMonth": 250, "maxAmountDay": "5000000", "maxAmountMonth": "30000000" },
+      { "type": "PAYMENT", "minAmount": "100", "maxPerTxn": null, "maxCountDay": null, "maxCountMonth": null, "maxAmountDay": null, "maxAmountMonth": null }
+    ],
+    "settings": { "customerMaxBalance": "50000000", "floatTopupMax": "100000000" }
+  }
+}
+```
+
+(`limits` has all 4 flows; two are shown.) The fee is charged only when the amount is **above**
+`minAmountForFee`.
+
+### `PUT /admin/rules/fees/:type` · `PUT /admin/rules/limits/:type` · `PUT /admin/rules/settings/customer-max-balance` · `PUT /admin/rules/settings/float-topup-max`
+
+`:type` is `SEND_MONEY`, `CASH_IN`, `CASH_OUT` or `PAYMENT`. The body carries the row as it was
+loaded, the new row and a reason:
+
+```json
+{
+  "before": { "flatFee": "500", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "10000" },
+  "after": { "flatFee": "800", "percentBp": 0, "agentCommissionBp": 0, "minAmountForFee": "10000" },
+  "reason": "Eid promotion, approved by ops."
+}
+```
+
+`before`/`after` have the fields of the GET rows (a `type` in them is ignored: the path names the
+row); for the cap, `{ "customerMaxBalance": "50000000" }`; for the top-up max,
+`{ "floatTopupMax": "100000000" }`. `reason` is 5–200 characters.
+
+**200** `{ "changed": true, "current": <the row now> }`. An `after` equal to the current row →
+`changed: false`: nothing written, nothing audited. A change writes an audit row
+`FEE_RULE_UPDATED` / `LIMIT_RULE_UPDATED` / `SETTING_UPDATED` with `{ type, before, after, reason }`.
+
+The edit runs in one transaction under a row lock: if the row is no longer `before` (another admin
+changed it) → **`409 RULE_CHANGED`** with `{ current }`; nothing is overwritten. Two admins saving
+the same row at once: one gets `200`, the other `409`.
+
+A change applies to the next money request that reads the rules. A request already past its amount
+check keeps the fee and limits it read; the balance cap is read under the wallet locks, so a cap
+change applies to any request that hasn't taken them yet.
+
+| Error | When |
+|---|---|
+| `400 VALIDATION_ERROR` | `[{ path, code, message }]` with `path` such as `after.percentBp` and one of the rules validation codes below; also an unknown or `FLOAT_TOPUP` type, or a bad reason (those issues have no `code`) |
+| `409 RULE_CHANGED` | the row isn't `before` any more; `details.current` is the row now |
+
+**Rules validation codes.** Each issue of a rules `400` carries a stable `code`; the client
+translates the code and never reads `message`, which is English for developers and may be
+reworded. An issue without a code, or with a code the client doesn't know, shows a generic "check
+this value".
+
+| `code` | Fields | When |
+|---|---|---|
+| `NOT_POISHA` | any money field | not a poisha digit string (1–15 digits): `"-5"`, `"5.00"`, `500` |
+| `PERCENT_OUT_OF_RANGE` | `percentBp`, `agentCommissionBp` | not a whole number from 0 to 10000 |
+| `COUNT_OUT_OF_RANGE` | `maxCountDay`, `maxCountMonth` | not `null` or a whole number from 0 to 2147483647 |
+| `COMMISSION_NOT_CASH_OUT` | `agentCommissionBp` | above 0 on a flow other than `CASH_OUT` |
+| `COMMISSION_ABOVE_FEE` | `agentCommissionBp` | above `percentBp` |
+| `FLAT_AND_PERCENT` | `flatFee` | `flatFee` and `percentBp` both above 0 |
+| `ABOVE_HIGHER_LIMIT` | a limit field | above a higher limit that is also set (`minAmount ≤ maxPerTxn ≤ maxAmountDay ≤ maxAmountMonth`, `maxCountDay ≤ maxCountMonth`); the issue's `than` names that field |
+| `NOT_POSITIVE` | `customerMaxBalance`, `floatTopupMax` | 0 |
+
+```json
+{ "path": "after.maxCountDay", "code": "ABOVE_HIGHER_LIMIT", "than": "maxCountMonth", "message": "Must not be more than maxCountMonth" }
+```
+
+### `POST /admin/agents/:id/float`
+
+Tops up an agent's float: SYSTEM_FLOAT −amount, the agent +amount. The one place an admin issues
+e-money, so it is confirmed with the **admin's own PIN** and needs an `Idempotency-Key` header (a
+UUID), as a money POST.
+
+| Field | Rule |
+|---|---|
+| `amount` | poisha as a digit string, from `100` (৳1) to `floatTopupMax` (seed ৳10,00,000) |
+| `pin` | the admin's own PIN (5 digits). The lockout is shared with login: 3 wrong → `423 ACCOUNT_LOCKED` |
+| `note` | optional, 1–50 characters |
+
+Checks, in this order: the body, the key and the id → the agent (`404 USER_NOT_FOUND`,
+`422 NOT_AN_AGENT`, `409 USER_STATUS_CHANGED` if not `ACTIVE`) → the amount
+(`422 AMOUNT_BELOW_MINIMUM` `{ min }` / `AMOUNT_ABOVE_MAXIMUM` `{ max }`) → the PIN
+(`403 INVALID_PIN` `{ attemptsLeft }`). So a wrong agent or amount never costs a PIN attempt. The
+agent's status is checked again under the wallet lock: a freeze meanwhile → `409 USER_STATUS_CHANGED`,
+nothing issued.
+
+**201** `{ "receipt": <receipt>, "replayed": false }`, or **200** with `"replayed": true` for the same
+key again (the original receipt). The same key with a different amount or agent →
+`409 IDEMPOTENCY_KEY_REUSED`. The receipt is from `PocketPay` (`role: SYSTEM`) to the agent, and
+`mine` is the agent's entry (`amount` gained, `balanceAfter`). `initiatedBy` on the transaction is
+the admin. A new top-up (not a replay) writes an audit row `FLOAT_TOPPED_UP` with
+`{ agentId, trxId, amount }`.
+
+### `GET /admin/stats`
+
+The dashboard numbers. "Today" is the current Dhaka day (00:00–24:00 +06:00). Money is poisha as
+a string.
+
+```json
+{
+  "success": true,
+  "data": {
+    "users": {
+      "CUSTOMER": { "PENDING_KYC": 1, "ACTIVE": 2, "REJECTED": 0, "FROZEN": 0 },
+      "AGENT": { "PENDING_KYC": 0, "ACTIVE": 1, "REJECTED": 0, "FROZEN": 1 },
+      "MERCHANT": { "PENDING_KYC": 0, "ACTIVE": 0, "REJECTED": 1, "FROZEN": 0 },
+      "ADMIN": { "PENDING_KYC": 0, "ACTIVE": 1, "REJECTED": 0, "FROZEN": 0 }
+    },
+    "pendingKyc": 1,
+    "today": {
+      "date": "2026-12-03",
+      "byType": {
+        "SEND_MONEY": { "count": 1, "amount": "50000" },
+        "CASH_IN": { "count": 0, "amount": "0" },
+        "CASH_OUT": { "count": 1, "amount": "100000" },
+        "PAYMENT": { "count": 0, "amount": "0" },
+        "FLOAT_TOPUP": { "count": 1, "amount": "2000000" }
+      },
+      "fees": "1950"
+    },
+    "fees": { "allTime": "2450" },
+    "eMoneyIssued": "13000000",
+    "agentFloat": "12100400"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `users` | every role × status, `0` when there is none |
+| `pendingKyc` | KYC submissions waiting for review (the KYC queue) |
+| `today.byType` | completed transactions created today, per type: how many and the sum of `amount` (every type is present) |
+| `today.fees` / `fees.allTime` | what reached the fee wallet today / ever (`SYSTEM_FEES` balance). A Cash Out fee counts without the agent's commission, so both count the same thing |
+| `eMoneyIssued` | −`SYSTEM_FLOAT` balance: all the e-money ever issued by float top-ups |
+| `agentFloat` | the sum of every agent's balance |
+
+### `POST /admin/transactions/search`
+
+Every transaction, newest first. A POST so a phone travels in the body, never in a URL (as
+`POST /admin/users/search`). Every field is optional:
+
+| Field | Rule |
+|---|---|
+| `trxId` | an exact trxId (`PP` + 8 characters); malformed → 400 |
+| `phone` | `01XXXXXXXXX` (Bangla digits accepted); matches the account on **either** side. An unknown phone → no items |
+| `type` | `SEND_MONEY` · `CASH_IN` · `CASH_OUT` · `PAYMENT` · `FLOAT_TOPUP` |
+| `from`, `to` | inclusive Dhaka days, `YYYY-MM-DD` |
+| `cursor`, `limit` | the previous page's `nextCursor`; 1–50, default 20 |
+
+**200** `{ "items": [<item>], "nextCursor": "<id>" | null }`, where an item is:
+
+```json
+{
+  "trxId": "PP7KQ3MZ2A",
+  "type": "SEND_MONEY",
+  "status": "COMPLETED",
+  "amount": "50000",
+  "fee": "500",
+  "from": { "userId": "…", "name": "Rahim Uddin", "phone": "01711111111", "role": "CUSTOMER" },
+  "to": { "userId": "…", "name": "Karim Hossain", "phone": "01722222222", "role": "CUSTOMER" },
+  "initiatedBy": { "id": "…", "name": "Rahim Uddin", "role": "CUSTOMER" },
+  "createdAt": "2026-12-02T04:00:00.000Z"
+}
+```
+
+A party is a user (the full name and phone: admins only) or a system wallet: `{ "system": "FLOAT" }`
+(a float top-up's sender) or `{ "system": "FEES" }`. The idempotency key is never returned.
+
+### `GET /admin/transactions/:trxId`
+
+The item above plus `note`, `hasIdempotencyKey` (whether one exists, never its value) and every
+ledger entry in posting order: `entries: [{ walletId, wallet: <party>, amount, balanceAfter }]`
+(amounts signed; they sum to 0). Unknown → `404 TRANSACTION_NOT_FOUND`; malformed → 400.
+
+### `POST /admin/reconcile`
+
+Runs the 5 ledger checks (design.md §8.4) on one consistent snapshot. Read-only: the only write is
+an audit row `RECONCILE_RUN` with `{ ok }`. A POST because it runs a check: it must never be a
+cached or prefetched GET. At most **6 a minute per admin** (on top of the 120 for `/admin/*`),
+then `429 RATE_LIMITED`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "ok": false,
+    "checkedWallets": 3,
+    "checkedTransactions": 1,
+    "ledgerTotal": "0",
+    "cachedTotal": "100",
+    "checks": [
+      { "name": "WALLET_BALANCES", "ok": false, "mismatches": [{ "walletId": "…", "type": "AGENT", "cached": "5000100", "ledger": "5000000" }] },
+      { "name": "LATEST_BALANCE_AFTER", "ok": false, "mismatches": [{ "walletId": "…", "cached": "5000100", "lastBalanceAfter": "5000000" }] },
+      { "name": "TRANSACTIONS_BALANCED", "ok": true, "mismatches": [] },
+      { "name": "TOTALS_ZERO", "ok": false, "mismatches": [{ "ledgerTotal": "0", "cachedTotal": "100" }] },
+      { "name": "BALANCE_CHAIN", "ok": true, "mismatches": [] }
+    ]
+  }
+}
+```
+
+| Check | A mismatch |
+|---|---|
+| `WALLET_BALANCES` | a wallet's cached balance ≠ the sum of its entries: `{ walletId, type, cached, ledger }` |
+| `LATEST_BALANCE_AFTER` | a cached balance ≠ its latest entry's `balanceAfter`: `{ walletId, cached, lastBalanceAfter }` |
+| `TRANSACTIONS_BALANCED` | a transaction whose entries don't sum to 0, or with fewer than 2: `{ transactionId, trxId, sum, entryCount }` |
+| `TOTALS_ZERO` | all entries or all cached balances don't sum to 0: `{ ledgerTotal, cachedTotal }` |
+| `BALANCE_CHAIN` | an entry's `balanceAfter` ≠ the previous one's plus its amount: `{ walletId, seq, balanceAfter, expected }` |
+
 ---
 
 ## Error codes
@@ -970,7 +1210,7 @@ Every code the auth endpoints return:
 
 | Code | HTTP | Details | Retry? |
 |---|---|---|---|
-| `VALIDATION_ERROR` | 400 | `[{ path, message }]`, or `{ field, reason }` for a malformed upload | fix the input |
+| `VALIDATION_ERROR` | 400 | `[{ path, message }]` (the rules PUTs add a `code`: see the rules validation codes), or `{ field, reason }` for a malformed upload | fix the input |
 | `PHONE_TAKEN` | 409 | | no: log in instead |
 | `NID_TAKEN` | 409 | | no |
 | `OTP_COOLDOWN` | 429 | `{ retryAfterSeconds }` | after the wait |
@@ -1013,6 +1253,7 @@ also appear here mean the same: `ACCOUNT_LOCKED` (423, shared lockout with login
 | `RECEIVER_LIMIT_EXCEEDED` | 422 | none: the customer's totals aren't the caller's business | no: the receiving customer's own Cash In limit (day or month) is used up |
 | `RECEIVER_BALANCE_LIMIT` | 422 | | no: the receiving customer would go over ৳5,00,000 |
 | `INSUFFICIENT_BALANCE` | 422 | | no: the wallet doesn't have enough money (amount + fee) |
+| `FEE_CHANGED` | 409 | `{ fee, total }` (poisha strings: the fee now and what would leave the wallet) | yes, after showing the new numbers: the same key with the new `expectedFee` |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | | no: the key was already used for a different transaction (type, amount or receiver). Use a new key for a new transaction |
 | `TRANSACTION_NOT_FOUND` | 404 | | no |
 | `WALLET_NOT_FOUND` | 404 | | no (an internal ledger check; not expected from these endpoints) |
@@ -1030,6 +1271,12 @@ Admin, file and KYC codes (`/admin/*`, `/files/private/*` and `/kyc/*`). `FORBID
 | `USER_NOT_FOUND` | 404 | | no |
 | `CANNOT_MODIFY_ADMIN` | 422 | | no: admins can't act on admin accounts, their own included |
 | `KYC_RESUBMIT_NOT_ALLOWED` | 409 | | no: `POST /kyc/resubmit` is only for a `REJECTED` user |
+| `RULE_CHANGED` | 409 | `{ current }` (the row now) | after reloading: send the edit again with the new `before` |
+| `NOT_AN_AGENT` | 422 | | no: float goes only to an agent account |
+
+A float top-up can also return the money codes `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`,
+`INVALID_PIN`, `ACCOUNT_LOCKED`, `AMOUNT_BELOW_MINIMUM` and `AMOUNT_ABOVE_MAXIMUM`. `GET /admin/transactions/:trxId`
+returns the money code `TRANSACTION_NOT_FOUND` for an unknown trxId.
 
 Every `/admin/*` response, errors included, is sent with `Cache-Control: no-store`.
 
@@ -1046,8 +1293,4 @@ Codes any endpoint can return:
 
 ## Coming next
 
-Planned in [design.md §9](design.md#9-api-v1), not implemented yet:
-
-| Group | Endpoints | Phase |
-|---|---|---|
-| Admin | `/admin/stats`, `/admin/transactions`, `/admin/agents/:id/float`, `/admin/fees`, `/admin/limits`, `/admin/reconcile` | 7b |
+Nothing: every endpoint in [design.md §9](design.md#9-api-v1) is built.

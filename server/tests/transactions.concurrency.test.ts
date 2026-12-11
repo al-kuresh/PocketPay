@@ -7,6 +7,7 @@ import { loadRules } from '../src/modules/transactions/rules';
 import { executeTransfer, makeTransferGuard } from '../src/modules/transactions/transfer.service';
 import { createActor, setLimit, setSetting } from './helpers/actors';
 import { resetDb } from './helpers/db';
+import { feeFor } from './helpers/fees';
 import { seedSystem } from './helpers/seed';
 import { balanceOf, fund, transfer } from './helpers/wallets';
 
@@ -25,8 +26,9 @@ const customer = () => {
   return createActor({ phone: `017${id}`, nid: `90${id}`, role: 'CUSTOMER' });
 };
 
-const send = (from: Actor, to: Actor, amount: bigint, idempotencyKey = randomUUID()) =>
+const send = async (from: Actor, to: Actor, amount: bigint, idempotencyKey = randomUUID()) =>
   executeTransfer({
+    expectedFee: await feeFor('SEND_MONEY', amount),
     type: 'SEND_MONEY',
     initiatorId: from.user.id,
     receiverPhone: to.user.phone,

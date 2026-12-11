@@ -5,6 +5,7 @@ import bn from '../../i18n/bn.json'
 import en from '../../i18n/en.json'
 import { useLanguage } from '../../stores/language'
 import { useSession } from '../../stores/session'
+import { stats } from '../../test/admin'
 import { setScreen } from '../../test/media'
 import { renderPage } from '../../test/render'
 import { server, testUser } from '../../test/server'
@@ -18,6 +19,7 @@ beforeEach(() => {
     http.get('/api/v1/admin/kyc', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null, pendingCount } })),
     http.post('/api/v1/admin/users/search', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null } })),
     http.get('/api/v1/admin/audit-logs', () => HttpResponse.json({ success: true, data: { items: [], nextCursor: null } })),
+    http.get('/api/v1/admin/stats', () => HttpResponse.json({ success: true, data: stats() })),
   )
 })
 
@@ -26,15 +28,26 @@ afterEach(() => {
   useLanguage.getState().setLang('en')
 })
 
-const menuItems = [en.admin.nav.kyc, en.admin.nav.users, en.admin.nav.audit]
+// The plan's order (8 items).
+const menuItems = [
+  en.admin.nav.dashboard,
+  en.admin.nav.kyc,
+  en.admin.nav.users,
+  en.admin.nav.transactions,
+  en.admin.nav.float,
+  en.admin.nav.rules,
+  en.admin.nav.reconcile,
+  en.admin.nav.audit,
+]
 
 describe('AdminLayout', () => {
-  it('from lg: the sidebar with the three items, the admin, Log out; no menu button', async () => {
+  it('from lg: the sidebar with the items in order, the admin, Log out; no menu button', async () => {
     setScreen('desktop')
     await renderPage('/admin/users')
     const nav = await screen.findByRole('navigation', { name: en.admin.nav.label })
-    for (const name of menuItems) expect(within(nav).getByRole('link', { name: new RegExp(`^${name}`) })).toBeInTheDocument()
-    expect(within(nav).getAllByRole('link')).toHaveLength(3) // nothing from Phase 7b
+    const links = within(nav).getAllByRole('link')
+    expect(links).toHaveLength(menuItems.length)
+    links.forEach((link, i) => expect(link.textContent).toMatch(new RegExp(`^${menuItems[i]}`))) // in order; KYC carries its badge
     expect(screen.getByText('Demo Admin')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: en.common.logout })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: en.admin.nav.menu })).not.toBeInTheDocument()
@@ -57,6 +70,16 @@ describe('AdminLayout', () => {
     const nav = await screen.findByRole('navigation', { name: en.admin.nav.label })
     expect(within(nav).getByRole('link', { name: en.admin.nav.users })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: new RegExp(`^${en.admin.nav.kyc}`) })).not.toHaveAttribute('aria-current')
+    expect(within(nav).getByRole('link', { name: en.admin.nav.dashboard })).not.toHaveAttribute('aria-current') // /admin is not a prefix match
+  })
+
+  it('at /admin the Dashboard item is the current page', async () => {
+    setScreen('desktop')
+    await renderPage('/admin')
+    const nav = await screen.findByRole('navigation', { name: en.admin.nav.label })
+    expect(within(nav).getByRole('link', { name: en.admin.nav.dashboard })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getAllByRole('link').filter((l) => l.hasAttribute('aria-current'))).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 1, name: en.admin.nav.dashboard })).toBeInTheDocument()
   })
 
   it('the badge shows pendingCount, named in the link', async () => {

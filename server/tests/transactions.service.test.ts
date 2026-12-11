@@ -13,6 +13,7 @@ import {
 } from '../src/modules/transactions/transfer.service';
 import { createActor, setLimit, setSetting } from './helpers/actors';
 import { resetDb } from './helpers/db';
+import { feeFor } from './helpers/fees';
 import { seedSystem } from './helpers/seed';
 import { balanceOf, fund, transfer } from './helpers/wallets';
 
@@ -58,11 +59,12 @@ const w = (a: Actor) => a.wallet!.id;
 const PIN = '48213';
 
 /** executeTransfer with defaults: Rahim sends to Karim with the right PIN and a fresh key. */
-const send = (
+const send = async (
   amount: bigint,
   o: { type?: FlowType; from?: Actor; to?: Actor; phone?: string; pin?: string; key?: string } = {},
 ) =>
   executeTransfer({
+    expectedFee: await feeFor(o.type ?? 'SEND_MONEY', amount),
     type: o.type ?? 'SEND_MONEY',
     initiatorId: (o.from ?? rahim).user.id,
     receiverPhone: o.phone ?? (o.to ?? karim).user.phone,

@@ -165,7 +165,8 @@ the same `Button`, inputs, chips, cards and toast. Only the layout is wider.
   (`text-xs text-text-muted font-medium`, on `surface`), cells `px-4 py-3`, money right-aligned in
   `font-display tabular-nums`, phones and NIDs in `tabular-nums`. One white card (`rounded-3xl
   border`) holds the table. **Below `lg`** the same rows become a list of cards: the first column is
-  the card's title, the rest are label: value lines. One component does both (`DataTable`).
+  the card's title, the rest are label: value lines. One component does both (`DataTable`). A table too
+  wide for 1024px (Transactions, 8 columns) starts at `xl` instead (`tableFrom="xl"`).
 - **Status badges** by meaning, always with the text label, never colour alone: `rounded-full
   border px-3 text-xs font-semibold`, pending `border-warning text-warning-dark`, active or
   approved `border-success text-success-dark`, frozen or rejected `border-danger text-danger`,

@@ -38,6 +38,11 @@ export interface TransferPreview {
 type Guard = NonNullable<PostTransactionInput['guard']>;
 
 const forbidden = () => new AppError(403, 'FORBIDDEN', 'You do not have access to this');
+const feeChanged = (fee: bigint, total: bigint) =>
+  new AppError(409, 'FEE_CHANGED', 'The fee has changed. Check the new total and try again', {
+    fee: poishaToString(fee),
+    total: poishaToString(total),
+  });
 const insufficientBalance = () => new AppError(422, 'INSUFFICIENT_BALANCE', 'Insufficient balance');
 /** Also used by GET /wallets/lookup. */
 export const accountNotActive = (status: UserStatus | undefined) =>
@@ -193,11 +198,16 @@ export async function previewTransfer(req: TransferRequest): Promise<TransferPre
 /**
  * Moves the money. The PIN is checked only after every request check passed, so a typo in the
  * phone or amount never costs an attempt. Limits and the cap are checked again in the guard.
+ * Order: prepare (rules read, fee fixed) → PIN → wallet locks → idempotency replay → guard
+ * (fee check first). So a replay never meets the fee check, and a FEE_CHANGED comes after a
+ * correct PIN: it never counts as a failed attempt.
  */
 export async function executeTransfer(
   req: TransferRequest & {
     pin: string;
     note?: string;
+    /** The fee the client showed on Confirm. */
+    expectedFee: bigint;
     idempotencyKey: string;
     meta: { ip?: string };
   },
@@ -210,7 +220,8 @@ export async function executeTransfer(
     failedAction: 'TRANSACTION_PIN_FAILED',
   });
 
-  // A replay returns before the guard runs, so a used-up limit can't block it.
+  // A replay returns before the guard runs, so a used-up limit or a changed fee can't block it.
+  const guard = makeTransferGuard(p.guardArgs);
   const { transaction, replayed } = await postTransaction({
     type: req.type,
     amount: req.amount,
@@ -221,7 +232,12 @@ export async function executeTransfer(
     initiatedById: p.initiator.id,
     idempotencyKey: req.idempotencyKey,
     note: req.note,
-    guard: makeTransferGuard(p.guardArgs),
+    guard: async (ctx) => {
+      // The fee was fixed in prepare(), from the rules as read then (a later rules edit doesn't
+      // reach this request). The user must have seen exactly it.
+      if (p.fee !== req.expectedFee) throw feeChanged(p.fee, p.total);
+      await guard(ctx);
+    },
   });
   const receipt = toReceipt(transaction, { from: p.initiator, to: p.receiver }, p.fromWalletId);
   return { receipt, replayed };

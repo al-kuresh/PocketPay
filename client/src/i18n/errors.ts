@@ -41,6 +41,7 @@ export const ERROR_CODES = [
   'RECEIVER_BALANCE_LIMIT',
   'INSUFFICIENT_BALANCE',
   'IDEMPOTENCY_KEY_REUSED',
+  'FEE_CHANGED',
   'TRANSACTION_NOT_FOUND',
   'WALLET_NOT_FOUND',
   // admin, files and KYC
@@ -52,6 +53,8 @@ export const ERROR_CODES = [
   'USER_NOT_FOUND',
   'CANNOT_MODIFY_ADMIN',
   'KYC_RESUBMIT_NOT_ALLOWED',
+  'RULE_CHANGED',
+  'NOT_AN_AGENT',
   // any endpoint
   'INVALID_JSON',
   'PAYLOAD_TOO_LARGE',
@@ -88,6 +91,10 @@ export function errorMessage(t: TFunction, err: unknown): string {
     [details.limit, details.used].every((v) => typeof v === 'string' && /^\d+$/.test(v))
   ) {
     return t(`errors.LIMIT_EXCEEDED_${details.period}_${details.kind}`, { limit: details.limit, used: details.used })
+  }
+  // { fee, total }: poisha digit strings
+  if (err.code === 'FEE_CHANGED' && [details.fee, details.total].every((v) => typeof v === 'string' && /^\d+$/.test(v))) {
+    return t('errors.FEE_CHANGED_new', { fee: details.fee, total: details.total })
   }
   return t(`errors.${err.code}`)
 }

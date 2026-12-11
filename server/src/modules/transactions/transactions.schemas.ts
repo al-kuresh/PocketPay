@@ -16,6 +16,11 @@ export const transferBody = z.object({
   amount: poishaSchema,
   pin,
   note: z.string().trim().min(1).max(50).optional(),
+  /** The fee the client showed on Confirm, in poisha. A different fee now → 409 FEE_CHANGED. */
+  expectedFee: z
+    .string({ error: 'expectedFee must be the fee shown on Confirm, in poisha digits' })
+    .regex(/^\d{1,15}$/, 'expectedFee must be the fee shown on Confirm, in poisha digits')
+    .transform((s) => BigInt(s)),
 });
 
 /** A Dhaka calendar date, `YYYY-MM-DD`. */

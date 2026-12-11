@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import moneySource from './money.ts?raw'
 import keypadSource from '../components/ui/AmountKeypad.tsx?raw'
 import flowSource from '../features/transfer/TransferFlow.tsx?raw'
+import floatSource from '../pages/admin/FloatTopUp.tsx?raw'
 import { toAsciiDigits, toLangDigits } from './digits'
-import { editAmount, formatTaka, takaToPoisha } from './money'
+import { editAmount, formatSignedTaka, formatTaka, hundredthsText, takaToPoisha, toHundredths } from './money'
 
 describe('formatTaka', () => {
   it.each([
@@ -33,6 +34,17 @@ describe('formatTaka', () => {
 
   it('refuses anything that is not a poisha string', () => {
     for (const bad of ['', '-5', '1.5', 'abc', ' 5']) expect(() => formatTaka(bad)).toThrow(RangeError)
+  })
+})
+
+describe('formatSignedTaka', () => {
+  it('a minus becomes −৳; plus only above zero; bn digits; a bad string still throws', () => {
+    expect(formatSignedTaka('-5000100')).toBe('−৳50,001.00')
+    expect(formatSignedTaka('5000000')).toBe('৳50,000.00')
+    expect(formatSignedTaka('50000', { plus: true })).toBe('+৳500.00')
+    expect(formatSignedTaka('0', { plus: true })).toBe('৳0.00')
+    expect(formatSignedTaka('-150050', { lang: 'bn' })).toBe('−৳১,৫০০.৫০')
+    for (const bad of ['', '-', '--5', '1.5', '+5']) expect(() => formatSignedTaka(bad)).toThrow(RangeError)
   })
 })
 
@@ -110,7 +122,40 @@ describe('the amount entry never turns money into a float', () => {
   it.each([
     ['AmountKeypad.tsx', keypadSource],
     ['TransferFlow.tsx', flowSource],
+    ['FloatTopUp.tsx', floatSource],
   ])('%s has no Number(), parseFloat, parseInt, Math or toFixed', (_name, source) => {
     expect(source).not.toMatch(/\bNumber\s*\(|parseFloat|parseInt|\bMath\.|toFixed/)
+  })
+})
+
+describe('toHundredths (rules editor: taka → poisha, percent → basis points)', () => {
+  it('reads up to 2 decimals exactly, with no float maths, and allows 0', () => {
+    expect(toHundredths('0')).toBe('0')
+    expect(toHundredths('0.29')).toBe('29') // 0.29 * 100 = 28.999999999999996
+    expect(toHundredths('1.15')).toBe('115') // 1.15 * 100 = 114.99999999999999
+    expect(toHundredths('12,34,567.89')).toBe('123456789')
+    expect(toHundredths('১০.৫')).toBe('1050')
+    expect(toHundredths(' 5 ')).toBe('500')
+    expect(toHundredths('99999999999999.99')).toBe('9999999999999999')
+  })
+
+  it('refuses anything else', () => {
+    for (const bad of ['', ' ', '-1', '1.234', '1e3', 'abc', '.5', '1.', '1..2']) expect(toHundredths(bad)).toBeNull()
+  })
+})
+
+describe('hundredthsText (rules editor: poisha → taka, basis points → percent, for an input)', () => {
+  it('whole numbers without decimals, the rest with 2; no grouping, no ৳', () => {
+    expect(hundredthsText('0')).toBe('0')
+    expect(hundredthsText('500')).toBe('5')
+    expect(hundredthsText('10100')).toBe('101')
+    expect(hundredthsText('185')).toBe('1.85')
+    expect(hundredthsText('150')).toBe('1.50')
+    expect(hundredthsText('29')).toBe('0.29')
+    expect(hundredthsText('123456789')).toBe('1234567.89')
+  })
+
+  it('round-trips through toHundredths', () => {
+    for (const v of ['0', '1', '29', '500', '185', '123456789', '100000000']) expect(toHundredths(hundredthsText(v))).toBe(v)
   })
 })
