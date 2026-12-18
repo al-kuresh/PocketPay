@@ -43,7 +43,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false # no step needs git auth after checkout
       - uses: actions/setup-node@v7
@@ -61,12 +62,12 @@ jobs:
       - run: npm run test:coverage
       # The table in the job summary and the HTML report as an artifact, also when a minimum fails.
       - name: Coverage summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           [ -f coverage/coverage.txt ] || exit 0
           { echo '### Server coverage'; echo '```'; cat coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         with:
           name: server-coverage
           path: server/coverage/
@@ -77,7 +78,8 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false # no step needs git auth after checkout
       - uses: actions/setup-node@v7
@@ -94,12 +96,12 @@ jobs:
       - run: npm run build
       # The table in the job summary and the HTML report as an artifact, also when a minimum fails.
       - name: Coverage summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           [ -f coverage/coverage.txt ] || exit 0
           { echo '### Client coverage'; echo '```'; cat coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         with:
           name: client-coverage
           path: client/coverage/
@@ -107,7 +109,8 @@ jobs:
   tokens:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false # no step needs git auth after checkout
       - uses: actions/setup-node@v7
@@ -117,6 +120,8 @@ jobs:
       - run: node design/check-tokens.mjs
       - run: bash scripts/check-all.test.sh
       - run: node --test scripts/flake-summary.test.mjs
+      # No run step before checkout in a folder that checkout creates (the flake hunt broke on that).
+      - run: node --test scripts/workflow-guard.test.mjs
 
   # The browser suite (e2e/, docs/design.md §12): its own API and Vite against a disposable pocketpay_e2e.
   e2e:
@@ -142,7 +147,8 @@ jobs:
     env:
       E2E_DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_e2e
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false # no step needs git auth after checkout
       - uses: actions/setup-node@v7
@@ -181,11 +187,11 @@ jobs:
       # number, a JWT or pp_rt.
       - name: Stage the failure report (filtered, checked)
         id: stage
-        if: failure()
+        if: failure() && steps.checkout.outcome == 'success'
         working-directory: e2e
         run: node scripts/failureArtifact.ts "$RUNNER_TEMP/e2e-failure"
       - uses: actions/upload-artifact@v7
-        if: failure() && steps.stage.outcome == 'success'
+        if: failure() && steps.checkout.outcome == 'success' && steps.stage.outcome == 'success'
         with:
           name: e2e-failure-report
           path: ${{ runner.temp }}/e2e-failure/
