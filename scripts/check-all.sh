@@ -15,6 +15,7 @@ STEPS=(
   "client|npm run build"
   ".|node design/check-tokens.mjs"
   ".|node --test scripts/flake-summary.test.mjs"
+  ".|node --test scripts/workflow-guard.test.mjs"
   "e2e|npm run test:unit"
   "e2e|npm run lint"
   "e2e|npm run typecheck"

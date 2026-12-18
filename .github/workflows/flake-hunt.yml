@@ -22,10 +22,7 @@ jobs:
     # Not CI's job names: server, client, tokens and e2e are the required checks on main.
     name: flake-hunt (server)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    defaults:
-      run:
-        working-directory: server
+    timeout-minutes: 120
     # The same database as ci.yml's server job (server/vitest.config.ts).
     services:
       postgres:
@@ -45,11 +42,16 @@ jobs:
       DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_test
       # The input reaches the scripts through env, never pasted into them (script injection).
       RUNS: ${{ inputs.runs }}
+    # Both jobs: no defaults.run.working-directory, and each step after checkout names its folder. A run step
+    # before checkout must start in the workspace root: the package folders don't exist yet
+    # (scripts/workflow-guard.test.mjs checks every workflow for this).
     steps:
+      # First, so a bad input fails before anything is installed.
       - name: Check the number of runs
         run: |
           [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] && (( RUNS >= 1 && RUNS <= 20 )) || { echo "::error::runs must be a whole number from 1 to 20, got '$RUNS'"; exit 1; }
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -58,9 +60,12 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+        working-directory: server
       - run: npx prisma migrate deploy
+        working-directory: server
       # Every run, whatever the one before did; each writes its own JSON report for the table.
       - name: Run the suite ${{ inputs.runs }} times
+        working-directory: server
         run: |
           mkdir -p "$RUNNER_TEMP/flake"
           for i in $(seq 1 "$RUNS"); do
@@ -71,16 +76,16 @@ jobs:
             echo "$code" > "$RUNNER_TEMP/flake/$i.exit"
             echo "::endgroup::"
           done
-      # always(): it only reads the reports, so a job that hit its timeout still gets its table.
+      # always(): it only reads the reports, so a job that hit its timeout still gets its table. Not when the
+      # checkout didn't run (a bad runs input): there is no table script and no report to read.
       - name: Failure table
-        if: ${{ always() }}
-        working-directory: .
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
         run: node scripts/flake-summary.mjs server "$RUNS" "$RUNNER_TEMP/flake" >> "$GITHUB_STEP_SUMMARY"
 
   e2e:
     name: flake-hunt (e2e)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     # The same database setup as ci.yml's e2e job.
     services:
       postgres:
@@ -99,11 +104,16 @@ jobs:
     env:
       E2E_DATABASE_URL: postgresql://pocketpay:pocketpay@localhost:5433/pocketpay_e2e
       RUNS: ${{ inputs.runs }}
+    # Both jobs: no defaults.run.working-directory, and each step after checkout names its folder. A run step
+    # before checkout must start in the workspace root: the package folders don't exist yet
+    # (scripts/workflow-guard.test.mjs checks every workflow for this).
     steps:
+      # First, so a bad input fails before anything is installed.
       - name: Check the number of runs
         run: |
           [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] && (( RUNS >= 1 && RUNS <= 20 )) || { echo "::error::runs must be a whole number from 1 to 20, got '$RUNS'"; exit 1; }
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -134,7 +144,8 @@ jobs:
             echo "$code" > "$RUNNER_TEMP/flake/$i.exit"
             echo "::endgroup::"
           done
-      # always(): it only reads the reports, so a job that hit its timeout still gets its table.
+      # always(): it only reads the reports, so a job that hit its timeout still gets its table. Not when the
+      # checkout didn't run (a bad runs input): there is no table script and no report to read.
       - name: Failure table
-        if: ${{ always() }}
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
         run: node scripts/flake-summary.mjs e2e "$RUNS" "$RUNNER_TEMP/flake" >> "$GITHUB_STEP_SUMMARY"
